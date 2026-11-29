@@ -24,7 +24,7 @@ import androidx.navigation.navArgument
 import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
-import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
+import cl.duoc.psicoevalua.domain.usecase.AutorizacionPorRol
 
 object Rutas {
     const val SPLASH = "splash"
@@ -66,8 +66,11 @@ private fun RutaProtegida(
     alDenegar: () -> Unit,
     contenido: @Composable (Usuario) -> Unit
 ) {
-    if (usuario != null && usuario.rol == rolRequerido) {
-        contenido(usuario)
+    val usuarioAutenticado = usuario
+    if (usuarioAutenticado != null &&
+        AutorizacionPorRol.permite(usuarioAutenticado, rolRequerido)
+    ) {
+        contenido(usuarioAutenticado)
     } else {
         LaunchedEffect(Unit) { alDenegar() }
     }
@@ -310,10 +313,10 @@ fun AppNav() {
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { entrada ->
                 val id = entrada.arguments?.getInt("id") ?: 1
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) {
+                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
                     EstInstruccionesScreen(
                         id = id,
-                        estudianteId = usuario?.id ?: -1L,
+                        estudianteId = u.id,
                         evaluationRepository = repository,
                         instrumentRepository = repository,
                         onVolver = { nav.popBackStack() },

@@ -15,7 +15,8 @@ interface AuthRepository {
 interface InstrumentRepository {
     fun obtenerInstrumentos(): List<Instrumento>
     fun obtenerInstrumento(id: Int): Instrumento?
-    fun guardarInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
+    fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
+    fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
 }
 
 interface EvaluationRepository {
@@ -44,7 +45,6 @@ interface EvaluationRepository {
         psicologoId: Long
     ): Boolean
 
-    fun calcularPuntaje(aplicacion: Aplicacion): Int?
 }
 
 interface AuditRepository {

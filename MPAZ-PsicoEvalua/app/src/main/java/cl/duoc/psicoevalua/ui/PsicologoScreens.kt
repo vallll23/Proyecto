@@ -515,7 +515,11 @@ fun EditarInstrumentoScreen(
                             preguntas = listaPreguntas,
                             puntuable = puntuable
                         )
-                        instrumentRepository.guardarInstrumento(nuevoInst, usuario.correo)
+                        if (id == 0) {
+                            instrumentRepository.crearInstrumento(nuevoInst, usuario.correo)
+                        } else {
+                            instrumentRepository.modificarInstrumento(nuevoInst, usuario.correo)
+                        }
                         onVolver()
                     }
                 }

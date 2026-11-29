@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +39,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import cl.duoc.psicoevalua.domain.model.Aplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.usecase.CalcularPuntajeEvaluacion
 import cl.duoc.psicoevalua.domain.repository.AuditRepository
 import cl.duoc.psicoevalua.domain.repository.AuthRepository
 import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
@@ -115,6 +117,7 @@ fun TarjetaAplicacion(
             )
         }
     }
+
 }
 
 @Composable
@@ -196,7 +199,9 @@ fun DetalleAplicacionScreen(
 
     val inst = remember(actual.instrumentoId) { instrumentRepository.obtenerInstrumento(actual.instrumentoId) }
     val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
-    val puntaje = remember(actual) { evaluationRepository.calcularPuntaje(actual) }
+    val puntaje = remember(actual, inst) {
+        inst?.let { CalcularPuntajeEvaluacion.calcular(actual, it) }
+    }
     val estudiantes = remember { authRepository.obtenerEstudiantes() }
 
     var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
@@ -239,12 +244,18 @@ fun DetalleAplicacionScreen(
                         if (actual.studentId == null) {
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
-                                onClick = { reasignar = true },
+                                onClick = {
+                                    estudianteSeleccionado = null
+                                    reasignar = true
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Text("Asignar cuenta de estudiante")
                             }
+                        }
+                        mensajeGuardado?.let {
+                            Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -289,7 +300,7 @@ fun DetalleAplicacionScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SeccionTitulo("Puntaje de prueba")
                         if (puntaje != null) {
-                            PuntajeAnimado(puntaje, DatosDemo.puntajeMaximo(inst))
+                            PuntajeAnimado(puntaje, CalcularPuntajeEvaluacion.maximo(inst))
                         } else {
                             Text(
                                 "Este instrumento no contempla cálculo de puntaje.",
@@ -357,67 +368,68 @@ fun DetalleAplicacionScreen(
                                 Text("Marcar como revisada")
                             }
 
-                            if (reasignar) {
-                                AlertDialog(
-                                    onDismissRequest = { reasignar = false },
-                                    title = { Text("Vincular evaluación histórica") },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(
-                                                "Selecciona la cuenta correcta para «${actual.estudiante}». " +
-                                                    "La evaluación solo se vinculará después de confirmar."
-                                            )
-                                            if (estudiantes.isEmpty()) {
-                                                Text("No hay cuentas de estudiante registradas.")
-                                            } else {
-                                                estudiantes.forEach { estudiante ->
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clickable { estudianteSeleccionado = estudiante },
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        RadioButton(
-                                                            selected = estudianteSeleccionado?.id == estudiante.id,
-                                                            onClick = { estudianteSeleccionado = estudiante }
-                                                        )
-                                                        Column {
-                                                            Text(estudiante.nombre, fontWeight = FontWeight.SemiBold)
-                                                            Text(estudiante.correo, style = MaterialTheme.typography.bodySmall)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    confirmButton = {
-                                        TextButton(
-                                            enabled = estudianteSeleccionado != null,
-                                            onClick = {
-                                                val destino = estudianteSeleccionado
-                                                if (destino != null &&
-                                                    evaluationRepository.reasignarEstudiante(id, destino.id, usuario.id)
-                                                ) {
-                                                    app = evaluationRepository.obtenerAplicacion(id)
-                                                    mensajeGuardado = "Evaluación vinculada. La acción quedó registrada en trazabilidad."
-                                                    reasignar = false
-                                                } else {
-                                                    mensajeGuardado = "No se pudo vincular la evaluación. Actualiza la pantalla e inténtalo de nuevo."
-                                                    reasignar = false
-                                                }
-                                            }
-                                        ) { Text("Confirmar vínculo") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { reasignar = false }) { Text("Cancelar") }
-                                    }
-                                )
-                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (reasignar) {
+        AlertDialog(
+            onDismissRequest = { reasignar = false },
+            title = { Text("Vincular evaluación histórica") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Selecciona la cuenta correcta para «${actual.estudiante}». " +
+                            "La evaluación solo se vinculará después de confirmar."
+                    )
+                    if (estudiantes.isEmpty()) {
+                        Text("No hay cuentas de estudiante registradas.")
+                    } else {
+                        estudiantes.forEach { estudiante ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { estudianteSeleccionado = estudiante },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = estudianteSeleccionado?.id == estudiante.id,
+                                    onClick = { estudianteSeleccionado = estudiante }
+                                )
+                                Column {
+                                    Text(estudiante.nombre, fontWeight = FontWeight.SemiBold)
+                                    Text(estudiante.correo, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = estudianteSeleccionado != null,
+                    onClick = {
+                        val destino = estudianteSeleccionado
+                        if (destino != null &&
+                            evaluationRepository.reasignarEstudiante(id, destino.id, usuario.id)
+                        ) {
+                            app = evaluationRepository.obtenerAplicacion(id)
+                            mensajeGuardado = "Evaluación vinculada. La acción quedó registrada en trazabilidad."
+                            reasignar = false
+                        } else {
+                            mensajeGuardado = "No se pudo vincular la evaluación. Actualiza la pantalla e inténtalo de nuevo."
+                            reasignar = false
+                        }
+                    }
+                ) { Text("Confirmar vínculo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { reasignar = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
 

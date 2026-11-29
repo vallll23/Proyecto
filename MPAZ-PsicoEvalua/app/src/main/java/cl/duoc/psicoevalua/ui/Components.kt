@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
@@ -80,21 +81,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.List
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
+import cl.duoc.psicoevalua.domain.model.Rol
 import kotlinx.coroutines.delay
 
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)
 
 @Composable
 fun BarraNavegacionInferior(
+    rol: Rol,
     rutaActual: String?,
     alSeleccionar: (String) -> Unit
 ){
-    val items = listOf(
-        ItemNav(Rutas.PSI_HOME,Icons.Filled.Home,"Inicio"),
-        ItemNav(Rutas.CATALOGO, Icons.AutoMirrored.Filled.List,"Catálogo"),
-        ItemNav(Rutas.HISTORIAL, Icons.Filled.History,"Historial"),
-        ItemNav(Rutas.PERFIL,Icons.Filled.Person,"Perfil")
-    )
+    val items = if (rol == Rol.PSICOLOGO) {
+        listOf(
+            ItemNav(Rutas.PSI_HOME, Icons.Filled.Home, "Inicio"),
+            ItemNav(Rutas.CATALOGO, Icons.AutoMirrored.Filled.List, "Catálogo"),
+            ItemNav(Rutas.HISTORIAL, Icons.Filled.History, "Historial"),
+            ItemNav(Rutas.PERFIL, Icons.Filled.Person, "Perfil")
+        )
+    } else {
+        listOf(
+            ItemNav(Rutas.EST_CODIGO, Icons.Filled.Key, "Evaluación"),
+            ItemNav(Rutas.PERFIL, Icons.Filled.Person, "Perfil")
+        )
+    }
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp

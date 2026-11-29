@@ -19,8 +19,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class DatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context, NOMBRE_DB, null, VERSION_DB) {
+class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
+    SQLiteOpenHelper(context, databaseName, null, VERSION_DB) {
 
     companion object {
         const val NOMBRE_DB = "psicoevalua.db"
@@ -223,11 +223,34 @@ class DatabaseHelper(context: Context) :
         }
     }
 
-    fun guardarInstrumento(inst: Instrumento, correoPsicologo: String): Long {
+    fun crearInstrumento(inst: Instrumento, correoPsicologo: String): Long {
         require(obtenerUsuarioPorCorreo(correoPsicologo)?.rol == Rol.PSICOLOGO) {
             "Solo una cuenta de psicólogo puede guardar materiales."
         }
-        val cv = ContentValues().apply {
+        require(inst.id == 0) { "Un material nuevo no debe tener un identificador previo." }
+        val nuevoId = writableDatabase.insert("instrumentos", null, valoresInstrumento(inst))
+        check(nuevoId != -1L) { "No se pudo guardar el material." }
+        registrarTraza(correoPsicologo, "Creación de material: ${inst.nombre}")
+        return nuevoId
+    }
+
+    fun modificarInstrumento(inst: Instrumento, correoPsicologo: String): Long {
+        require(obtenerUsuarioPorCorreo(correoPsicologo)?.rol == Rol.PSICOLOGO) {
+            "Solo una cuenta de psicólogo puede guardar materiales."
+        }
+        require(inst.id > 0) { "Un material existente debe tener un identificador válido." }
+        val filas = writableDatabase.update(
+            "instrumentos",
+            valoresInstrumento(inst),
+            "id = ?",
+            arrayOf(inst.id.toString())
+        )
+        check(filas > 0) { "No existe el material que se intentó modificar." }
+        registrarTraza(correoPsicologo, "Modificación de material #${inst.id}: ${inst.nombre}")
+        return inst.id.toLong()
+    }
+
+    private fun valoresInstrumento(inst: Instrumento) = ContentValues().apply {
             put("nombre", inst.nombre.trim())
             put("tipo", inst.tipo.trim())
             put("descripcion", inst.descripcion.trim())
@@ -239,18 +262,6 @@ class DatabaseHelper(context: Context) :
             put("preguntas", inst.preguntas.joinToString(SEP))
             put("puntuable", if (inst.puntuable) 1 else 0)
         }
-        return if (inst.id == 0) {
-            val nuevoId = writableDatabase.insert("instrumentos", null, cv)
-            registrarTraza(correoPsicologo, "Creación de material: ${inst.nombre}")
-            check(nuevoId != -1L) { "No se pudo guardar el material." }
-            nuevoId
-        } else {
-            val filas = writableDatabase.update("instrumentos", cv, "id = ?", arrayOf(inst.id.toString()))
-            check(filas > 0) { "No existe el material que se intentó modificar." }
-            registrarTraza(correoPsicologo, "Modificación de material #${inst.id}: ${inst.nombre}")
-            inst.id.toLong()
-        }
-    }
 
     private fun cursorAInstrumento(c: android.database.Cursor): Instrumento {
         val escalaStr = c.getString(8)
@@ -400,13 +411,6 @@ class DatabaseHelper(context: Context) :
             )
         }
         return actualizado
-    }
-
-    fun calcularPuntaje(app: Aplicacion): Int? {
-        val inst = obtenerInstrumento(app.instrumentoId) ?: return null
-        val terminada = app.estado == EstadoAplicacion.FINALIZADA || app.estado == EstadoAplicacion.REVISADA
-        if (!inst.puntuable || !terminada || app.respuestas.isEmpty()) return null
-        return app.respuestas.sumOf { it + 1 }
     }
 
     private fun cursorAAplicacion(c: android.database.Cursor): Aplicacion {

@@ -8,8 +8,13 @@ import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 
-class LocalPsicoEvaluaRepository(context: Context) : PsicoEvaluaRepository {
-    private val sqlite = DatabaseHelper(context.applicationContext)
+class LocalPsicoEvaluaRepository(
+    context: Context,
+    databaseName: String = DatabaseHelper.NOMBRE_DB
+) : PsicoEvaluaRepository {
+    private val sqlite = DatabaseHelper(context.applicationContext, databaseName)
+
+    fun close() = sqlite.close()
 
     override fun registrarEstudiante(nombre: String, correo: String, clave: String) =
         sqlite.registrarEstudiante(nombre, correo, clave)
@@ -22,8 +27,11 @@ class LocalPsicoEvaluaRepository(context: Context) : PsicoEvaluaRepository {
 
     override fun obtenerInstrumento(id: Int) = sqlite.obtenerInstrumento(id)
 
-    override fun guardarInstrumento(instrumento: Instrumento, correoPsicologo: String) =
-        sqlite.guardarInstrumento(instrumento, correoPsicologo)
+    override fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String) =
+        sqlite.crearInstrumento(instrumento, correoPsicologo)
+
+    override fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String) =
+        sqlite.modificarInstrumento(instrumento, correoPsicologo)
 
     override fun crearAplicacion(
         estudiante: Usuario,
@@ -53,8 +61,6 @@ class LocalPsicoEvaluaRepository(context: Context) : PsicoEvaluaRepository {
 
     override fun reasignarEstudiante(aplicacionId: Int, estudianteId: Long, psicologoId: Long) =
         sqlite.reasignarEstudiante(aplicacionId, estudianteId, psicologoId)
-
-    override fun calcularPuntaje(aplicacion: Aplicacion) = sqlite.calcularPuntaje(aplicacion)
 
     override fun registrarTraza(usuario: String, accion: String) = sqlite.registrarTraza(usuario, accion)
 

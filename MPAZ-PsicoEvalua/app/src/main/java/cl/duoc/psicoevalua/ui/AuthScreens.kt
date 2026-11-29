@@ -160,12 +160,14 @@ fun LoginScreen(
             error = null
             scope.launch {
                 val usuario = withContext(Dispatchers.IO) { authRepository.autenticar(correo, clave) }
-                cargando = false
-                if (usuario != null) {
-                    onExito(usuario)
-                } else {
-                    error = "Correo o contraseña incorrectos."
-                    intentosFallidos++
+                withContext(Dispatchers.Main.immediate) {
+                    cargando = false
+                    if (usuario != null) {
+                        onExito(usuario)
+                    } else {
+                        error = "Correo o contraseña incorrectos."
+                        intentosFallidos++
+                    }
                 }
             }
         }
@@ -304,10 +306,12 @@ fun RegistroScreen(
                 val resultado = withContext(Dispatchers.IO) {
                     authRepository.registrarEstudiante(nombre, correo, clave)
                 }
-                cargando = false
-                when (resultado) {
-                    is ResultadoRegistro.Exito -> exito = true
-                    is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
+                withContext(Dispatchers.Main.immediate) {
+                    cargando = false
+                    when (resultado) {
+                        is ResultadoRegistro.Exito -> exito = true
+                        is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
+                    }
                 }
             }
         }

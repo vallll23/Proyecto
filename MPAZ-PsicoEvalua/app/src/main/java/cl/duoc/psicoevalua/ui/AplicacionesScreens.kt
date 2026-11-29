@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -33,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -51,21 +54,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.Aplicacion
-import cl.duoc.psicoevalua.data.DatabaseHelper
-import cl.duoc.psicoevalua.data.DatosDemo
-import cl.duoc.psicoevalua.data.EstadoAplicacion
-import cl.duoc.psicoevalua.data.Usuario
+import cl.duoc.psicoevalua.domain.model.Aplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.Instrumento
+import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.repository.AuditRepository
+import cl.duoc.psicoevalua.domain.repository.AuthRepository
+import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
+import cl.duoc.psicoevalua.domain.repository.InstrumentRepository
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TarjetaAplicacion(
     app: Aplicacion,
-    db: DatabaseHelper,
+    instrumentRepository: InstrumentRepository,
     mostrarProgreso: Boolean,
     onClick: () -> Unit
 ) {
-    val inst = remember(app.instrumentoId) { db.obtenerInstrumento(app.instrumentoId) }
+    val inst = remember(app.instrumentoId) { instrumentRepository.obtenerInstrumento(app.instrumentoId) }
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -88,6 +94,13 @@ fun TarjetaAplicacion(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
+            if (app.studentId == null) {
+                Text(
+                    "Sin cuenta de estudiante vinculada",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
             if (mostrarProgreso) {
                 ProgresoAnimado(app.progreso)
                 Text(
@@ -108,13 +121,14 @@ fun TarjetaAplicacion(
 @Composable
 fun AplicacionesScreen(
     modo: String,
-    db: DatabaseHelper,
+    evaluationRepository: EvaluationRepository,
+    instrumentRepository: InstrumentRepository,
     onVolver: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     val supervisar = modo == "supervisar"
     val lista = remember(modo) {
-        db.obtenerAplicaciones().filter {
+        evaluationRepository.obtenerAplicaciones().filter {
             if (supervisar) {
                 it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
             } else {
@@ -147,7 +161,12 @@ fun AplicacionesScreen(
                 }
                 itemsIndexed(lista) { i, app ->
                     Aparecer(i) {
-                        TarjetaAplicacion(app, db = db, mostrarProgreso = supervisar, onClick = { onAbrir(app.id) })
+                        TarjetaAplicacion(
+                            app,
+                            instrumentRepository = instrumentRepository,
+                            mostrarProgreso = supervisar,
+                            onClick = { onAbrir(app.id) }
+                        )
                     }
                 }
             }
@@ -158,11 +177,13 @@ fun AplicacionesScreen(
 @Composable
 fun DetalleAplicacionScreen(
     id: Int,
-    db: DatabaseHelper,
+    evaluationRepository: EvaluationRepository,
+    instrumentRepository: InstrumentRepository,
+    authRepository: AuthRepository,
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    var app by remember(id) { mutableStateOf(db.obtenerAplicacion(id)) }
+    var app by remember(id) { mutableStateOf(evaluationRepository.obtenerAplicacion(id)) }
     val actual = app
 
     if (actual == null) {
@@ -174,12 +195,15 @@ fun DetalleAplicacionScreen(
         return
     }
 
-    val inst = remember(actual.instrumentoId) { db.obtenerInstrumento(actual.instrumentoId) }
+    val inst = remember(actual.instrumentoId) { instrumentRepository.obtenerInstrumento(actual.instrumentoId) }
     val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
-    val puntaje = remember(actual) { db.calcularPuntaje(actual) }
+    val puntaje = remember(actual) { evaluationRepository.calcularPuntaje(actual) }
+    val estudiantes = remember { authRepository.obtenerEstudiantes() }
 
     var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
     var mensajeGuardado by remember { mutableStateOf<String?>(null) }
+    var reasignar by remember { mutableStateOf(false) }
+    var estudianteSeleccionado by remember { mutableStateOf<Usuario?>(null) }
 
     PantallaBase(titulo = "Aplicación #${actual.id}", onVolver = onVolver) { pad ->
         Column(
@@ -206,11 +230,23 @@ fun DetalleAplicacionScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         InfoFila("Estudiante", actual.estudiante)
+                        val cuentaVinculada = estudiantes.firstOrNull { it.id == actual.studentId }
+                        InfoFila("Cuenta vinculada", cuentaVinculada?.correo ?: "Sin asignar")
                         InfoFila("Curso", actual.curso)
                         InfoFila("Instrumento", inst?.nombre ?: "—")
                         InfoFila("Inicio", actual.inicio)
                         InfoFila("Finalización", actual.fin ?: "—")
                         InfoFila("Responsable", usuario.correo)
+                        if (actual.studentId == null) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { reasignar = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Asignar cuenta de estudiante")
+                            }
+                        }
                     }
                 }
             }
@@ -288,17 +324,29 @@ fun DetalleAplicacionScreen(
                             texto = "Guardar observación",
                             icono = Icons.Filled.Edit,
                             onClick = {
-                                db.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
-                                app = db.obtenerAplicacion(id)
-                                mensajeGuardado = "Observación guardada en la base de datos."
+                                val guardado = evaluationRepository.guardarObservacion(
+                                    id, observacion, marcarRevisada = false, usuario.correo
+                                )
+                                if (guardado) {
+                                    app = evaluationRepository.obtenerAplicacion(id)
+                                    mensajeGuardado = "Observación guardada localmente."
+                                } else {
+                                    mensajeGuardado = "No se pudo guardar la observación."
+                                }
                             }
                         )
                         if (actual.estado == EstadoAplicacion.FINALIZADA) {
                             OutlinedButton(
                                 onClick = {
-                                    db.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
-                                    app = db.obtenerAplicacion(id)
-                                    mensajeGuardado = "Aplicación marcada como revisada."
+                                    val guardado = evaluationRepository.guardarObservacion(
+                                        id, observacion, marcarRevisada = true, usuario.correo
+                                    )
+                                    if (guardado) {
+                                        app = evaluationRepository.obtenerAplicacion(id)
+                                        mensajeGuardado = "Aplicación marcada como revisada."
+                                    } else {
+                                        mensajeGuardado = "No se pudo actualizar la aplicación."
+                                    }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -308,6 +356,63 @@ fun DetalleAplicacionScreen(
                                 Icon(Icons.Filled.CheckCircle, contentDescription = null)
                                 Spacer(Modifier.size(8.dp))
                                 Text("Marcar como revisada")
+                            }
+
+                            if (reasignar) {
+                                AlertDialog(
+                                    onDismissRequest = { reasignar = false },
+                                    title = { Text("Vincular evaluación histórica") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                "Selecciona la cuenta correcta para «${actual.estudiante}». " +
+                                                    "La evaluación solo se vinculará después de confirmar."
+                                            )
+                                            if (estudiantes.isEmpty()) {
+                                                Text("No hay cuentas de estudiante registradas.")
+                                            } else {
+                                                estudiantes.forEach { estudiante ->
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable { estudianteSeleccionado = estudiante },
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        RadioButton(
+                                                            selected = estudianteSeleccionado?.id == estudiante.id,
+                                                            onClick = { estudianteSeleccionado = estudiante }
+                                                        )
+                                                        Column {
+                                                            Text(estudiante.nombre, fontWeight = FontWeight.SemiBold)
+                                                            Text(estudiante.correo, style = MaterialTheme.typography.bodySmall)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(
+                                            enabled = estudianteSeleccionado != null,
+                                            onClick = {
+                                                val destino = estudianteSeleccionado
+                                                if (destino != null &&
+                                                    evaluationRepository.reasignarEstudiante(id, destino.id, usuario.id)
+                                                ) {
+                                                    app = evaluationRepository.obtenerAplicacion(id)
+                                                    mensajeGuardado = "Evaluación vinculada. La acción quedó registrada en trazabilidad."
+                                                    reasignar = false
+                                                } else {
+                                                    mensajeGuardado = "No se pudo vincular la evaluación. Actualiza la pantalla e inténtalo de nuevo."
+                                                    reasignar = false
+                                                }
+                                            }
+                                        ) { Text("Confirmar vínculo") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { reasignar = false }) { Text("Cancelar") }
+                                    }
+                                )
                             }
                         }
                     }
@@ -345,13 +450,15 @@ private fun PuntajeAnimado(puntaje: Int, maximo: Int) {
 
 @Composable
 fun HistorialScreen(
-    db: DatabaseHelper,
+    evaluationRepository: EvaluationRepository,
+    instrumentRepository: InstrumentRepository,
+    auditRepository: AuditRepository,
     onVolver: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val aplicaciones = remember { db.obtenerAplicaciones() }
-    val trazabilidad = remember { db.obtenerTrazabilidad() }
+    val aplicaciones = remember { evaluationRepository.obtenerAplicaciones() }
+    val trazabilidad = remember { auditRepository.obtenerTrazabilidad() }
 
     PantallaBase(titulo = "Historial", onVolver = onVolver) { pad ->
         Column(Modifier.padding(pad)) {
@@ -375,7 +482,12 @@ fun HistorialScreen(
                     ) {
                         itemsIndexed(aplicaciones) { i, app ->
                             Aparecer(i) {
-                                TarjetaAplicacion(app, db = db, mostrarProgreso = false, onClick = { onAbrir(app.id) })
+                                TarjetaAplicacion(
+                                    app,
+                                    instrumentRepository = instrumentRepository,
+                                    mostrarProgreso = false,
+                                    onClick = { onAbrir(app.id) }
+                                )
                             }
                         }
                     }

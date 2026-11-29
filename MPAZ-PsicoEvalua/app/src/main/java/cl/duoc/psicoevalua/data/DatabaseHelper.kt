@@ -5,35 +5,26 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.Base64
+import cl.duoc.psicoevalua.domain.model.Aplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
+import cl.duoc.psicoevalua.domain.model.Instrumento
+import cl.duoc.psicoevalua.domain.model.RegistroTraza
+import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
+import cl.duoc.psicoevalua.domain.model.Rol
+import cl.duoc.psicoevalua.domain.model.Usuario
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Rol(val etiqueta: String) {
-    PSICOLOGO("Psicólogo PIE"),
-    ESTUDIANTE("Estudiante")
-}
-
-data class Usuario(
-    val id: Long,
-    val nombre: String,
-    val correo: String,
-    val rol: Rol
-)
-
-sealed class ResultadoRegistro {
-    object Exito : ResultadoRegistro()
-    data class Error(val mensaje: String) : ResultadoRegistro()
-}
-
 class DatabaseHelper(context: Context) :
     SQLiteOpenHelper(context, NOMBRE_DB, null, VERSION_DB) {
 
     companion object {
         const val NOMBRE_DB = "psicoevalua.db"
-        const val VERSION_DB = 2
+        const val VERSION_DB = 3
         private const val SEP = "|||"
     }
 
@@ -78,7 +69,8 @@ class DatabaseHelper(context: Context) :
                 inicio TEXT NOT NULL,
                 fin TEXT,
                 respuestas TEXT NOT NULL,
-                observacion TEXT NOT NULL
+                observacion TEXT NOT NULL,
+                student_id INTEGER REFERENCES usuarios(id)
             )
         """.trimIndent())
 
@@ -128,19 +120,30 @@ class DatabaseHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS usuarios")
-        db.execSQL("DROP TABLE IF EXISTS instrumentos")
-        db.execSQL("DROP TABLE IF EXISTS aplicaciones")
-        db.execSQL("DROP TABLE IF EXISTS trazabilidad")
-        onCreate(db)
+        if (oldVersion < 3 && newVersion >= 3) {
+            val existeAplicaciones = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'aplicaciones'",
+                null
+            ).use { it.moveToFirst() }
+            check(existeAplicaciones) { "No se puede migrar: falta la tabla aplicaciones." }
+
+            val tieneStudentId = db.rawQuery("PRAGMA table_info(aplicaciones)", null).use { cursor ->
+                val nombre = cursor.getColumnIndexOrThrow("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nombre) else null }
+                    .any { it == "student_id" }
+            }
+            if (!tieneStudentId) {
+                db.execSQL("ALTER TABLE aplicaciones ADD COLUMN student_id INTEGER REFERENCES usuarios(id)")
+            }
+        }
     }
 
-    fun registrarUsuario(nombre: String, correo: String, clave: String, rol: Rol): ResultadoRegistro {
+    fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro {
         val correoNormalizado = correo.trim().lowercase(Locale.ROOT)
         val db = writableDatabase
         val existe = db.rawQuery("SELECT id FROM usuarios WHERE correo = ?", arrayOf(correoNormalizado)).use { it.moveToFirst() }
         if (existe) return ResultadoRegistro.Error("Ya existe una cuenta con ese correo.")
-        val id = insertarUsuario(db, nombre, correoNormalizado, clave, rol)
+        val id = insertarUsuario(db, nombre, correoNormalizado, clave, Rol.ESTUDIANTE)
         return if (id != -1L) ResultadoRegistro.Exito else ResultadoRegistro.Error("No se pudo crear la cuenta.")
     }
 
@@ -171,6 +174,39 @@ class DatabaseHelper(context: Context) :
         return db.insert("usuarios", null, valores)
     }
 
+    fun obtenerEstudiantes(): List<Usuario> = obtenerUsuariosConRol(Rol.ESTUDIANTE)
+
+    fun obtenerUsuario(id: Long): Usuario? =
+        obtenerUsuario("SELECT id, nombre, correo, rol FROM usuarios WHERE id = ?", arrayOf(id.toString()))
+
+    fun obtenerUsuarioPorCorreo(correo: String): Usuario? =
+        obtenerUsuario(
+            "SELECT id, nombre, correo, rol FROM usuarios WHERE correo = ?",
+            arrayOf(correo.trim().lowercase(Locale.ROOT))
+        )
+
+    private fun obtenerUsuario(sql: String, args: Array<String>): Usuario? =
+        readableDatabase.rawQuery(sql, args).use { cursor ->
+            if (!cursor.moveToFirst()) null else usuarioDesdeCursor(cursor)
+        }
+
+    private fun obtenerUsuariosConRol(rol: Rol): List<Usuario> =
+        readableDatabase.rawQuery(
+            "SELECT id, nombre, correo, rol FROM usuarios WHERE rol = ? ORDER BY nombre COLLATE NOCASE",
+            arrayOf(rol.name)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(usuarioDesdeCursor(cursor))
+            }
+        }
+
+    private fun usuarioDesdeCursor(cursor: android.database.Cursor) = Usuario(
+        id = cursor.getLong(0),
+        nombre = cursor.getString(1),
+        correo = cursor.getString(2),
+        rol = Rol.valueOf(cursor.getString(3))
+    )
+
     fun obtenerInstrumentos(): List<Instrumento> {
         val lista = mutableListOf<Instrumento>()
         readableDatabase.rawQuery("SELECT * FROM instrumentos ORDER BY id ASC", null).use { c ->
@@ -188,6 +224,9 @@ class DatabaseHelper(context: Context) :
     }
 
     fun guardarInstrumento(inst: Instrumento, correoPsicologo: String): Long {
+        require(obtenerUsuarioPorCorreo(correoPsicologo)?.rol == Rol.PSICOLOGO) {
+            "Solo una cuenta de psicólogo puede guardar materiales."
+        }
         val cv = ContentValues().apply {
             put("nombre", inst.nombre.trim())
             put("tipo", inst.tipo.trim())
@@ -203,9 +242,11 @@ class DatabaseHelper(context: Context) :
         return if (inst.id == 0) {
             val nuevoId = writableDatabase.insert("instrumentos", null, cv)
             registrarTraza(correoPsicologo, "Creación de material: ${inst.nombre}")
+            check(nuevoId != -1L) { "No se pudo guardar el material." }
             nuevoId
         } else {
-            writableDatabase.update("instrumentos", cv, "id = ?", arrayOf(inst.id.toString()))
+            val filas = writableDatabase.update("instrumentos", cv, "id = ?", arrayOf(inst.id.toString()))
+            check(filas > 0) { "No existe el material que se intentó modificar." }
             registrarTraza(correoPsicologo, "Modificación de material #${inst.id}: ${inst.nombre}")
             inst.id.toLong()
         }
@@ -229,11 +270,22 @@ class DatabaseHelper(context: Context) :
         )
     }
 
-    fun crearAplicacion(estudiante: String, curso: String, instrumentoId: Int, correoPsicologo: String): Pair<Long, String> {
+    fun crearAplicacion(
+        estudianteId: Long,
+        curso: String,
+        instrumentoId: Int,
+        correoPsicologo: String
+    ): Pair<Long, String> {
+        require(obtenerUsuarioPorCorreo(correoPsicologo)?.rol == Rol.PSICOLOGO) {
+            "Solo una cuenta de psicólogo puede crear asignaciones."
+        }
+        val estudiante = obtenerUsuario(estudianteId)
+            ?.takeIf { it.rol == Rol.ESTUDIANTE }
+            ?: throw IllegalArgumentException("La asignación requiere una cuenta de estudiante existente.")
         val codigo = generarCodigoUnico()
         val cv = ContentValues().apply {
             put("codigo", codigo)
-            put("estudiante", estudiante.trim().uppercase())
+            put("estudiante", estudiante.nombre)
             put("curso", curso.trim())
             put("instrumento_id", instrumentoId)
             put("estado", EstadoAplicacion.PENDIENTE.name)
@@ -242,9 +294,11 @@ class DatabaseHelper(context: Context) :
             putNull("fin")
             put("respuestas", "")
             put("observacion", "")
+            put("student_id", estudiante.id)
         }
         val id = writableDatabase.insert("aplicaciones", null, cv)
-        registrarTraza(correoPsicologo, "Asignación de evaluación #$id ($estudiante) · Código: $codigo")
+        check(id != -1L) { "No se pudo crear la asignación." }
+        registrarTraza(correoPsicologo, "Asignación de evaluación #$id (${estudiante.nombre}) · Código: $codigo")
         return id to codigo
     }
 
@@ -271,27 +325,81 @@ class DatabaseHelper(context: Context) :
         }
     }
 
-    fun registrarRespuestasAlumno(aplicacionId: Int, respuestas: List<Int>, estudianteNombre: String) {
+    fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long): Aplicacion? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM aplicaciones WHERE id = ? AND student_id = ?",
+            arrayOf(id.toString(), estudianteId.toString())
+        ).use { c -> if (c.moveToFirst()) cursorAAplicacion(c) else null }
+
+    fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
         val cv = ContentValues().apply {
             put("estado", EstadoAplicacion.FINALIZADA.name)
             put("progreso", 1f)
             put("fin", ahora())
             put("respuestas", respuestas.joinToString(","))
         }
-        writableDatabase.update("aplicaciones", cv, "id = ?", arrayOf(aplicacionId.toString()))
-        registrarTraza(estudianteNombre, "Cuestionario finalizado (Aplicación #$aplicacionId)")
+        val actualizado = writableDatabase.update(
+            "aplicaciones",
+            cv,
+            "id = ? AND student_id = ? AND estado IN (?, ?)",
+            arrayOf(
+                aplicacionId.toString(),
+                estudianteId.toString(),
+                EstadoAplicacion.PENDIENTE.name,
+                EstadoAplicacion.EN_DESARROLLO.name
+            )
+        ) > 0
+        if (actualizado) {
+            val estudiante = obtenerUsuario(estudianteId)
+            registrarTraza(estudiante?.correo ?: "estudiante:$estudianteId", "Cuestionario finalizado (Aplicación #$aplicacionId)")
+        }
+        return actualizado
     }
 
-    fun guardarObservacion(aplicacionId: Int, observacion: String, marcarRevisada: Boolean, correoPsicologo: String) {
+    fun guardarObservacion(
+        aplicacionId: Int,
+        observacion: String,
+        marcarRevisada: Boolean,
+        correoPsicologo: String
+    ): Boolean {
+        val psicologo = obtenerUsuarioPorCorreo(correoPsicologo)
+        if (psicologo?.rol != Rol.PSICOLOGO) return false
         val cv = ContentValues().apply {
             put("observacion", observacion.trim())
             if (marcarRevisada) {
                 put("estado", EstadoAplicacion.REVISADA.name)
             }
         }
-        writableDatabase.update("aplicaciones", cv, "id = ?", arrayOf(aplicacionId.toString()))
+        val actualizado = writableDatabase.update("aplicaciones", cv, "id = ?", arrayOf(aplicacionId.toString())) > 0
+        if (!actualizado) return false
         val accion = if (marcarRevisada) "Aplicación #$aplicacionId marcada como revisada" else "Observación guardada en aplicación #$aplicacionId"
         registrarTraza(correoPsicologo, accion)
+        return true
+    }
+
+    fun reasignarEstudiante(aplicacionId: Int, estudianteId: Long, psicologoId: Long): Boolean {
+        val db = writableDatabase
+        val psicologo = obtenerUsuario(psicologoId)
+        val estudiante = obtenerUsuario(estudianteId)
+        if (psicologo?.rol != Rol.PSICOLOGO || estudiante?.rol != Rol.ESTUDIANTE) return false
+
+        val antiguaEtiqueta = obtenerAplicacion(aplicacionId)?.takeIf { it.studentId == null }?.estudiante
+            ?: return false
+        val valores = ContentValues().apply { put("student_id", estudiante.id) }
+        val actualizado = db.update(
+            "aplicaciones",
+            valores,
+            "id = ? AND student_id IS NULL",
+            arrayOf(aplicacionId.toString())
+        ) > 0
+        if (actualizado) {
+            registrarTraza(
+                psicologo.correo,
+                "Reasignación explícita de evaluación #$aplicacionId: '$antiguaEtiqueta' -> " +
+                    "cuenta #${estudiante.id} (${estudiante.correo})"
+            )
+        }
+        return actualizado
     }
 
     fun calcularPuntaje(app: Aplicacion): Int? {
@@ -314,7 +422,9 @@ class DatabaseHelper(context: Context) :
             inicio = c.getString(7),
             fin = c.getString(8),
             respuestas = respList,
-            observacion = c.getString(10)
+            observacion = c.getString(10),
+            studentId = c.getLong(c.getColumnIndexOrThrow("student_id"))
+                .takeUnless { c.isNull(c.getColumnIndexOrThrow("student_id")) }
         )
     }
 

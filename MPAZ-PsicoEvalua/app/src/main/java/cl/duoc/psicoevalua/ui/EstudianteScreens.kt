@@ -65,13 +65,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.DatabaseHelper
-import cl.duoc.psicoevalua.data.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
+import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
+import cl.duoc.psicoevalua.domain.repository.InstrumentRepository
+import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
+import cl.duoc.psicoevalua.domain.usecase.EnviarRespuestasEstudiante
+import cl.duoc.psicoevalua.domain.usecase.ObtenerEvaluacionEstudiante
 
 @Composable
 fun EstCodigoScreen(
     nombre: String,
-    db: DatabaseHelper,
+    estudianteId: Long,
+    evaluationRepository: EvaluationRepository,
     onContinuar: (Int) -> Unit,
     onPrivacidad: () -> Unit,
     onSalir: () -> Unit
@@ -130,12 +136,15 @@ fun EstCodigoScreen(
                         if (codigo.isBlank()) {
                             errorCodigo = "Ingresa el código que te entregó el psicólogo."
                         } else {
-                            val app = db.buscarAplicacionPorCodigo(codigo)
-                            when {
-                                app == null -> errorCodigo = "El código ingresado no existe."
-                                app.estado != EstadoAplicacion.PENDIENTE && app.estado != EstadoAplicacion.EN_DESARROLLO ->
-                                    errorCodigo = "Este código ya fue utilizado."
-                                else -> onContinuar(app.id)
+                            when (val resultado = CanjearCodigoEvaluacion(evaluationRepository)(codigo, estudianteId)) {
+                                is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
+                                ResultadoCanjeCodigo.Inexistente -> errorCodigo = "El código ingresado no existe."
+                                ResultadoCanjeCodigo.SinEstudianteAsignado ->
+                                    errorCodigo = "Esta evaluación aún no está asignada a una cuenta. Solicita al psicólogo que la reasigne."
+                                ResultadoCanjeCodigo.NoPerteneceAlEstudiante ->
+                                    errorCodigo = "Este código no corresponde a la cuenta con la que iniciaste sesión."
+                                ResultadoCanjeCodigo.NoDisponible ->
+                                    errorCodigo = "Esta evaluación ya fue utilizada o no está disponible."
                             }
                         }
                     }
@@ -151,14 +160,18 @@ fun EstCodigoScreen(
 @Composable
 fun EstInstruccionesScreen(
     id: Int,
-    db: DatabaseHelper,
+    estudianteId: Long,
+    evaluationRepository: EvaluationRepository,
+    instrumentRepository: InstrumentRepository,
     onVolver: () -> Unit,
     onComenzar: () -> Unit
 ) {
-    val app = remember(id) { db.obtenerAplicacion(id) }
-    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
+    val app = remember(id, estudianteId) {
+        ObtenerEvaluacionEstudiante(evaluationRepository)(id, estudianteId)
+    }
+    val inst = remember(app) { app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) } }
 
-    if (inst == null) {
+    if (inst == null || app?.estado !in listOf(EstadoAplicacion.PENDIENTE, EstadoAplicacion.EN_DESARROLLO)) {
         PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
             Box(
                 modifier = Modifier
@@ -167,7 +180,7 @@ fun EstInstruccionesScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No se encontró el instrumento asociado a esta aplicación.")
+                Text("La evaluación no existe, no pertenece a esta cuenta o ya no está disponible.")
             }
         }
         return
@@ -218,18 +231,22 @@ fun EstInstruccionesScreen(
 @Composable
 fun EstCuestionarioScreen(
     id: Int,
-    db: DatabaseHelper,
-    nombreEstudiante: String,
+    estudianteId: Long,
+    evaluationRepository: EvaluationRepository,
+    instrumentRepository: InstrumentRepository,
     onFinalizar: () -> Unit,
     onSalir: () -> Unit
 ) {
-    val app = remember(id) { db.obtenerAplicacion(id) }
-    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
+    val app = remember(id, estudianteId) {
+        ObtenerEvaluacionEstudiante(evaluationRepository)(id, estudianteId)
+    }
+    val inst = remember(app) { app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) } }
     val preguntas = inst?.preguntas ?: emptyList()
     val escala = inst?.escala ?: emptyList()
     val total = preguntas.size
 
     var indice by rememberSaveable { mutableIntStateOf(0) }
+    var errorEnvio by remember { mutableStateOf<String?>(null) }
     val respuestas = remember(id, total) {
         mutableStateListOf<Int>().apply { repeat(total) { add(-1) } }
     }
@@ -237,7 +254,9 @@ fun EstCuestionarioScreen(
 
     BackHandler { dialogoSalir = true }
 
-    if (inst == null || total == 0) {
+    if (inst == null || total == 0 ||
+        app?.estado !in listOf(EstadoAplicacion.PENDIENTE, EstadoAplicacion.EN_DESARROLLO)
+    ) {
         PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
             Box(
                 modifier = Modifier
@@ -251,7 +270,7 @@ fun EstCuestionarioScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        "Este instrumento no contiene preguntas disponibles.",
+                        "La evaluación no pertenece a esta cuenta, ya no está disponible o no contiene preguntas.",
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center
                     )
@@ -273,6 +292,9 @@ fun EstCuestionarioScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ProgresoAnimado(respondidas.toFloat() / total)
+            if (errorEnvio != null) {
+                Text(errorEnvio!!, color = MaterialTheme.colorScheme.error)
+            }
 
             AnimatedContent(
                 targetState = indice,
@@ -353,8 +375,13 @@ fun EstCuestionarioScreen(
                 } else {
                     Button(
                         onClick = {
-                            db.registrarRespuestasAlumno(id, respuestas.toList(), nombreEstudiante)
-                            onFinalizar()
+                            val guardado = EnviarRespuestasEstudiante(evaluationRepository)(
+                                id,
+                                estudianteId,
+                                respuestas.toList()
+                            )
+                            if (guardado) onFinalizar()
+                            else errorEnvio = "No se pudieron guardar las respuestas para esta evaluación."
                         },
                         enabled = respuestas.all { it >= 0 },
                         modifier = Modifier

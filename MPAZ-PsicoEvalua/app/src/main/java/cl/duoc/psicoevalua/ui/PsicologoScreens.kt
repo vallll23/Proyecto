@@ -72,17 +72,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.DatabaseHelper
-import cl.duoc.psicoevalua.data.EstadoAplicacion
-import cl.duoc.psicoevalua.data.EstadoInstrumento
-import cl.duoc.psicoevalua.data.Instrumento
-import cl.duoc.psicoevalua.data.Usuario
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
+import cl.duoc.psicoevalua.domain.model.Instrumento
+import cl.duoc.psicoevalua.domain.model.Rol
+import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.repository.AuthRepository
+import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
+import cl.duoc.psicoevalua.domain.repository.InstrumentRepository
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 
 @Composable
 fun PsiHomeScreen(
     usuario: Usuario,
-    db: DatabaseHelper,
+    evaluationRepository: EvaluationRepository,
     onCatalogo: () -> Unit,
     onNueva: () -> Unit,
     onSupervisar: () -> Unit,
@@ -91,7 +94,7 @@ fun PsiHomeScreen(
     onPrivacidad: () -> Unit,
     onPerfil: () -> Unit
 ) {
-    val apps = remember { db.obtenerAplicaciones() }
+    val apps = remember { evaluationRepository.obtenerAplicaciones() }
     val pendientes = apps.count { it.estado == EstadoAplicacion.PENDIENTE }
     val enDesarrollo = apps.count { it.estado == EstadoAplicacion.EN_DESARROLLO }
     val finalizadas = apps.count {
@@ -195,12 +198,12 @@ private fun TarjetaContador(valor: Int, etiqueta: String, color: Color, modifier
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatalogoScreen(
-    db: DatabaseHelper,
+    instrumentRepository: InstrumentRepository,
     onVolver: () -> Unit,
     onAbrir: (Int) -> Unit,
     onNuevo: () -> Unit
 ) {
-    val instrumentos = remember { db.obtenerInstrumentos() }
+    val instrumentos = remember { instrumentRepository.obtenerInstrumentos() }
 
     Scaffold(
         floatingActionButton = {
@@ -270,12 +273,12 @@ fun CatalogoScreen(
 @Composable
 fun DetalleInstrumentoScreen(
     id: Int,
-    db: DatabaseHelper,
+    instrumentRepository: InstrumentRepository,
     onVolver: () -> Unit,
     onCrear: (Int) -> Unit,
     onEditar: (Int) -> Unit
 ) {
-    val inst = remember(id) { db.obtenerInstrumento(id) }
+    val inst = remember(id) { instrumentRepository.obtenerInstrumento(id) }
     var verPreguntas by remember { mutableStateOf(false) }
 
     if (inst == null) {
@@ -389,11 +392,11 @@ fun DetalleInstrumentoScreen(
 @Composable
 fun EditarInstrumentoScreen(
     id: Int,
-    db: DatabaseHelper,
+    instrumentRepository: InstrumentRepository,
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    val existente = remember(id) { if (id != 0) db.obtenerInstrumento(id) else null }
+    val existente = remember(id) { if (id != 0) instrumentRepository.obtenerInstrumento(id) else null }
 
     var nombre by rememberSaveable { mutableStateOf(existente?.nombre ?: "") }
     var tipo by rememberSaveable { mutableStateOf(existente?.tipo ?: "Cuestionario educativo (propio)") }
@@ -513,7 +516,7 @@ fun EditarInstrumentoScreen(
                             preguntas = listaPreguntas,
                             puntuable = puntuable
                         )
-                        db.guardarInstrumento(nuevoInst, usuario.correo)
+                        instrumentRepository.guardarInstrumento(nuevoInst, usuario.correo)
                         onVolver()
                     }
                 }
@@ -526,23 +529,27 @@ fun EditarInstrumentoScreen(
 @Composable
 fun CrearAplicacionScreen(
     instrumentoInicial: Int,
-    db: DatabaseHelper,
+    authRepository: AuthRepository,
+    instrumentRepository: InstrumentRepository,
+    evaluationRepository: EvaluationRepository,
     usuario: Usuario,
     onVolver: () -> Unit,
     onGenerarCodigo: (String) -> Unit
 ) {
-    var estudiante by rememberSaveable { mutableStateOf("") }
+    var estudianteSeleccionado by remember { mutableStateOf<cl.duoc.psicoevalua.domain.model.Usuario?>(null) }
     var curso by rememberSaveable { mutableStateOf("") }
     var seleccionado by rememberSaveable { mutableIntStateOf(instrumentoInicial) }
     var expandido by remember { mutableStateOf(false) }
+    var selectorEstudianteExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
 
+    val estudiantes = remember { authRepository.obtenerEstudiantes() }
     val disponibles = remember {
-        db.obtenerInstrumentos().filter { it.estado == EstadoInstrumento.DISPONIBLE }
+        instrumentRepository.obtenerInstrumentos().filter { it.estado == EstadoInstrumento.DISPONIBLE }
     }
     val instrumentoSel = disponibles.firstOrNull { it.id == seleccionado }
 
-    val errEst = if (intento && estudiante.isBlank()) "Ingresa un identificador (ej. EST-006)." else null
+    val errEst = if (intento && estudianteSeleccionado == null) "Selecciona una cuenta de estudiante." else null
     val errCurso = if (intento && curso.isBlank()) "Ingresa un curso." else null
     val errInst = if (intento && instrumentoSel == null) "Selecciona un instrumento." else null
 
@@ -562,7 +569,42 @@ fun CrearAplicacionScreen(
                 )
             }
             Aparecer(1) {
-                CampoTexto(estudiante, { estudiante = it }, "Identificador del estudiante", icono = Icons.Filled.Person, error = errEst)
+                ExposedDropdownMenuBox(
+                    expanded = selectorEstudianteExpandido,
+                    onExpandedChange = { selectorEstudianteExpandido = it }
+                ) {
+                    OutlinedTextField(
+                        value = estudianteSeleccionado?.let { "${it.nombre} · ${it.correo}" } ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Cuenta del estudiante") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = selectorEstudianteExpandido)
+                        },
+                        isError = errEst != null,
+                        supportingText = {
+                            Text(errEst ?: if (estudiantes.isEmpty()) "No hay cuentas de estudiante registradas." else "")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = selectorEstudianteExpandido,
+                        onDismissRequest = { selectorEstudianteExpandido = false }
+                    ) {
+                        estudiantes.forEach { estudiante ->
+                            DropdownMenuItem(
+                                text = { Text("${estudiante.nombre} · ${estudiante.correo}") },
+                                onClick = {
+                                    estudianteSeleccionado = estudiante
+                                    selectorEstudianteExpandido = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
             Aparecer(2) {
                 CampoTexto(curso, { curso = it }, "Curso", error = errCurso)
@@ -618,14 +660,15 @@ fun CrearAplicacionScreen(
                     icono = Icons.Filled.Key,
                     onClick = {
                         intento = true
-                        if (estudiante.isNotBlank() && curso.isNotBlank() && instrumentoSel != null) {
-                            val (_, codigoGenerado) = db.crearAplicacion(
-                                estudiante = estudiante,
+                        val cuentaEstudiante = estudianteSeleccionado
+                        if (cuentaEstudiante != null && curso.isNotBlank() && instrumentoSel != null) {
+                            val (_, codigoGenerado) = evaluationRepository.crearAplicacion(
+                                estudiante = cuentaEstudiante,
                                 curso = curso,
                                 instrumentoId = instrumentoSel.id,
                                 correoPsicologo = usuario.correo
                             )
-                            onGenerarCodigo(codigoGenerado)
+                            if (codigoGenerado.isNotBlank()) onGenerarCodigo(codigoGenerado)
                         }
                     }
                 )

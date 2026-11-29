@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +79,7 @@ import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
+import kotlinx.coroutines.launch
 
 private val cursosBasicos = (1..8).map { "$it.º básico" }
 
@@ -93,7 +95,8 @@ fun PsiHomeScreen(
     onPrivacidad: () -> Unit,
     onPerfil: () -> Unit
 ) {
-    val apps = remember { repositorio.obtenerAplicaciones() }
+    val appsLoad = rememberRepositoryLoad(usuario.id) { repositorio.obtenerAplicaciones() }
+    val apps = appsLoad.value.orEmpty()
     val pendientes = apps.count { it.estado == EstadoAplicacion.PENDIENTE }
     val enDesarrollo = apps.count { it.estado == EstadoAplicacion.EN_DESARROLLO }
     val finalizadas = apps.count {
@@ -202,7 +205,8 @@ fun CatalogoScreen(
     onAbrir: (Int) -> Unit,
     onNuevo: () -> Unit
 ) {
-    val instrumentos = remember { repositorio.obtenerInstrumentos() }
+    val instrumentsLoad = rememberRepositoryLoad(Unit) { repositorio.obtenerInstrumentos() }
+    val instrumentos = instrumentsLoad.value.orEmpty()
 
     Scaffold(
         floatingActionButton = {
@@ -229,6 +233,11 @@ fun CatalogoScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
+                }
+                if (instrumentsLoad.error != null) {
+                    item { Text(instrumentsLoad.error, color = MaterialTheme.colorScheme.error) }
+                } else if (instrumentsLoad.loading) {
+                    item { androidx.compose.material3.CircularProgressIndicator() }
                 }
                 itemsIndexed(instrumentos) { i, inst ->
                     Aparecer(i) {
@@ -277,13 +286,22 @@ fun DetalleInstrumentoScreen(
     onCrear: (Int) -> Unit,
     onEditar: (Int) -> Unit
 ) {
-    val inst = remember(id) { repositorio.obtenerInstrumento(id) }
+    val instrumentLoad = rememberRepositoryLoad(id) { repositorio.obtenerInstrumento(id) }
+    val inst = instrumentLoad.value
     var verPreguntas by remember { mutableStateOf(false) }
 
+    if (instrumentLoad.loading) {
+        PantallaBase(titulo = "Detalle del instrumento", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        }
+        return
+    }
     if (inst == null) {
         PantallaBase(titulo = "Detalle del instrumento", onVolver = onVolver) { pad ->
             Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
-                Text("Instrumento no encontrado.")
+                Text(instrumentLoad.error ?: "Instrumento no encontrado.")
             }
         }
         return
@@ -395,7 +413,10 @@ fun EditarInstrumentoScreen(
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    val existente = remember(id) { if (id != 0) repositorio.obtenerInstrumento(id) else null }
+    val existingLoad = rememberRepositoryLoad(id) {
+        if (id != 0) repositorio.obtenerInstrumento(id) else null
+    }
+    val existente = existingLoad.value
 
     var nombre by rememberSaveable { mutableStateOf(existente?.nombre ?: "") }
     var tipo by rememberSaveable { mutableStateOf(existente?.tipo ?: "Cuestionario educativo (propio)") }
@@ -413,6 +434,24 @@ fun EditarInstrumentoScreen(
     var puntuable by rememberSaveable { mutableStateOf(existente?.puntuable ?: true) }
     var expandidoEstado by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
+    var errorGuardado by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(existente) {
+        if (existente != null) {
+            nombre = existente.nombre
+            tipo = existente.tipo
+            descripcion = existente.descripcion
+            rangoEdad = existente.rangoEdad
+            tiempoMin = existente.tiempoMin.toString()
+            instrucciones = existente.instrucciones
+            escalaTexto = existente.escala.joinToString(", ")
+            preguntasTexto = existente.preguntas.joinToString("\n")
+            estadoSel = existente.estado
+            puntuable = existente.puntuable
+        }
+    }
 
     val errNombre = if (intento && nombre.isBlank()) "Ingresa el nombre del material." else null
     val errPreguntas = if (intento && estadoSel == EstadoInstrumento.DISPONIBLE && preguntasTexto.isBlank()) {
@@ -431,6 +470,9 @@ fun EditarInstrumentoScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CampoTexto(nombre, { nombre = it }, "Nombre del instrumento", error = errNombre)
+            if (existingLoad.error != null) {
+                Text(existingLoad.error, color = MaterialTheme.colorScheme.error)
+            }
             CampoTexto(tipo, { tipo = it }, "Tipo de instrumento")
             CampoTexto(descripcion, { descripcion = it }, "Descripción", lineasMin = 2)
             CampoTexto(rangoEdad, { rangoEdad = it }, "Rango de edad")
@@ -515,11 +557,26 @@ fun EditarInstrumentoScreen(
                             preguntas = listaPreguntas,
                             puntuable = puntuable
                         )
-                        repositorio.guardarInstrumento(nuevoInst, usuario.correo)
-                        onVolver()
+                        guardando = true
+                        errorGuardado = null
+                        scope.launch {
+                            try {
+                                repositorio.guardarInstrumento(nuevoInst, usuario.correo)
+                                onVolver()
+                            } catch (exception: Exception) {
+                                errorGuardado = exception.message ?: "No se pudo guardar el material."
+                            } finally {
+                                guardando = false
+                            }
+                        }
                     }
-                }
+                },
+                cargando = guardando,
+                enabled = !guardando && !existingLoad.loading && existingLoad.error == null
             )
+            if (errorGuardado != null) {
+                Text(errorGuardado ?: "", color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -539,12 +596,17 @@ fun CrearAplicacionScreen(
     var expandido by remember { mutableStateOf(false) }
     var cursoExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
+    var creando by remember { mutableStateOf(false) }
+    var errorCreacion by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
-    val estudiantes = remember { repositorio.obtenerEstudiantes() }
+    val studentsLoad = rememberRepositoryLoad(Unit) { repositorio.obtenerEstudiantes() }
+    val estudiantes = studentsLoad.value.orEmpty()
     val estudianteSel = estudiantes.firstOrNull { it.id == estudianteId }
-    val disponibles = remember {
+    val materialsLoad = rememberRepositoryLoad(Unit) {
         repositorio.obtenerInstrumentos().filter { it.estado == EstadoInstrumento.DISPONIBLE }
     }
+    val disponibles = materialsLoad.value.orEmpty()
     val instrumentoSel = disponibles.firstOrNull { it.id == seleccionado }
 
     val errEst = if (intento && estudianteSel == null) {
@@ -562,6 +624,12 @@ fun CrearAplicacionScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (studentsLoad.error != null || materialsLoad.error != null) {
+                Text(
+                    studentsLoad.error ?: materialsLoad.error.orEmpty(),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Aparecer(0) {
                 Text(
                     "Selecciona la cuenta institucional del estudiante y registra su curso. No ingreses su RUT.",
@@ -685,20 +753,35 @@ fun CrearAplicacionScreen(
                 BotonPrincipal(
                     texto = "Crear aplicación y generar código",
                     icono = Icons.Filled.Key,
+                    cargando = creando,
+                    enabled = !creando && !studentsLoad.loading && !materialsLoad.loading,
                     onClick = {
                         intento = true
                         if (estudianteSel != null && curso.isNotBlank() && instrumentoSel != null) {
-                            val (_, codigoGenerado) = repositorio.crearAplicacion(
-                                estudianteId = estudianteSel.id,
-                                estudiante = estudianteSel.nombre,
-                                curso = curso,
-                                instrumentoId = instrumentoSel.id,
-                                correoPsicologo = usuario.correo
-                            )
-                            onGenerarCodigo(codigoGenerado)
+                            creando = true
+                            errorCreacion = null
+                            scope.launch {
+                                try {
+                                    val (_, codigoGenerado) = repositorio.crearAplicacion(
+                                        estudianteId = estudianteSel.id,
+                                        estudiante = estudianteSel.nombre,
+                                        curso = curso,
+                                        instrumentoId = instrumentoSel.id,
+                                        correoPsicologo = usuario.correo
+                                    )
+                                    onGenerarCodigo(codigoGenerado)
+                                } catch (exception: Exception) {
+                                    errorCreacion = exception.message ?: "No se pudo crear la asignación."
+                                } finally {
+                                    creando = false
+                                }
+                            }
                         }
                     }
                 )
+            }
+            if (errorCreacion != null) {
+                Text(errorCreacion ?: "", color = MaterialTheme.colorScheme.error)
             }
         }
     }

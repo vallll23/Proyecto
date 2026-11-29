@@ -159,13 +159,19 @@ fun LoginScreen(
             cargando = true
             error = null
             scope.launch {
-                val usuario = withContext(Dispatchers.IO) { repositorio.autenticar(correo, clave) }
-                cargando = false
-                if (usuario != null) {
-                    onExito(usuario)
-                } else {
-                    error = "Correo o contraseña incorrectos."
+                try {
+                    val usuario = withContext(Dispatchers.IO) { repositorio.autenticar(correo, clave) }
+                    if (usuario != null) {
+                        onExito(usuario)
+                    } else {
+                        error = "Correo o contraseña incorrectos."
+                        intentosFallidos++
+                    }
+                } catch (exception: Exception) {
+                    error = exception.message ?: "No se pudo iniciar sesión. Inténtalo nuevamente."
                     intentosFallidos++
+                } finally {
+                    cargando = false
                 }
             }
         }
@@ -301,13 +307,18 @@ fun RegistroScreen(
         if (valido) {
             cargando = true
             scope.launch {
-                val resultado = withContext(Dispatchers.IO) {
-                    repositorio.registrarEstudiante(nombre, correo, clave)
-                }
-                cargando = false
-                when (resultado) {
-                    is ResultadoRegistro.Exito -> exito = true
-                    is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
+                try {
+                    val resultado = withContext(Dispatchers.IO) {
+                        repositorio.registrarEstudiante(nombre, correo, clave)
+                    }
+                    when (resultado) {
+                        is ResultadoRegistro.Exito -> exito = true
+                        is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
+                    }
+                } catch (exception: Exception) {
+                    errorGeneral = exception.message ?: "No se pudo crear la cuenta."
+                } finally {
+                    cargando = false
                 }
             }
         }

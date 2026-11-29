@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.usecase.calcularPuntajeEvaluacion
 import cl.duoc.psicoevalua.domain.usecase.puntajeMaximoEvaluacion
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +68,10 @@ fun TarjetaAplicacion(
     mostrarProgreso: Boolean,
     onClick: () -> Unit
 ) {
-    val inst = remember(app.instrumentoId) { repositorio.obtenerInstrumento(app.instrumentoId) }
+    val instrumentLoad = rememberRepositoryLoad(app.instrumentoId) {
+        app.instrumentoSnapshot ?: repositorio.obtenerInstrumento(app.instrumentoId)
+    }
+    val inst = instrumentLoad.value
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -85,7 +90,7 @@ fun TarjetaAplicacion(
                 ChipEstado(app.estado.etiqueta, colorEstado(app.estado))
             }
             Text(
-                inst?.nombre ?: "Instrumento #${app.instrumentoId}",
+                inst?.nombre ?: instrumentLoad.error ?: "Cargando instrumento…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -114,7 +119,7 @@ fun AplicacionesScreen(
     onAbrir: (Int) -> Unit
 ) {
     val supervisar = modo == "supervisar"
-    val lista = remember(modo) {
+    val listLoad = rememberRepositoryLoad(modo) {
         repositorio.obtenerAplicaciones().filter {
             if (supervisar) {
                 it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
@@ -123,12 +128,21 @@ fun AplicacionesScreen(
             }
         }
     }
+    val lista = listLoad.value.orEmpty()
 
     PantallaBase(
         titulo = if (supervisar) "Supervisar progreso" else "Revisar respuestas",
         onVolver = onVolver
     ) { pad ->
-        if (lista.isEmpty()) {
+        if (listLoad.loading) {
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else if (listLoad.error != null) {
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(listLoad.error, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            }
+        } else if (lista.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
                 Text("No hay aplicaciones en esta categoría.")
             }
@@ -163,19 +177,27 @@ fun DetalleAplicacionScreen(
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    var app by remember(id) { mutableStateOf(repositorio.obtenerAplicacion(id)) }
+    val appLoad = rememberRepositoryLoad(id) { repositorio.obtenerAplicacion(id) }
+    var app by remember(id) { mutableStateOf<Aplicacion?>(null) }
+    LaunchedEffect(appLoad.value) {
+        if (appLoad.value != null) app = appLoad.value
+    }
     val actual = app
 
     if (actual == null) {
         PantallaBase(titulo = "Aplicación #$id", onVolver = onVolver) { pad ->
             Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
-                Text("Aplicación no encontrada.")
+                if (appLoad.loading) androidx.compose.material3.CircularProgressIndicator()
+                else Text(appLoad.error ?: "Aplicación no encontrada.")
             }
         }
         return
     }
 
-    val inst = remember(actual.instrumentoId) { repositorio.obtenerInstrumento(actual.instrumentoId) }
+    val instrumentLoad = rememberRepositoryLoad(actual.instrumentoId) {
+        actual.instrumentoSnapshot ?: repositorio.obtenerInstrumento(actual.instrumentoId)
+    }
+    val inst = instrumentLoad.value
     val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
     val puntaje = remember(actual, inst) {
         inst?.let { calcularPuntajeEvaluacion(actual, it) }
@@ -183,6 +205,9 @@ fun DetalleAplicacionScreen(
 
     var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
     var mensajeGuardado by remember { mutableStateOf<String?>(null) }
+    var guardando by remember { mutableStateOf(false) }
+    var errorGuardado by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     PantallaBase(titulo = "Aplicación #${actual.id}", onVolver = onVolver) { pad ->
         Column(
@@ -291,18 +316,40 @@ fun DetalleAplicacionScreen(
                             texto = "Guardar observación",
                             icono = Icons.Filled.Edit,
                             onClick = {
-                                repositorio.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
-                                app = repositorio.obtenerAplicacion(id)
-                                mensajeGuardado = "Observación guardada en la base de datos."
-                            }
+                                guardando = true
+                                errorGuardado = null
+                                scope.launch {
+                                    try {
+                                        repositorio.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
+                                        app = repositorio.obtenerAplicacion(id)
+                                        mensajeGuardado = "Observación guardada en la base de datos."
+                                    } catch (exception: Exception) {
+                                        errorGuardado = exception.message ?: "No se pudo guardar la observación."
+                                    } finally {
+                                        guardando = false
+                                    }
+                                }
+                            },
+                            cargando = guardando
                         )
                         if (actual.estado == EstadoAplicacion.FINALIZADA) {
                             OutlinedButton(
                                 onClick = {
-                                    repositorio.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
-                                    app = repositorio.obtenerAplicacion(id)
-                                    mensajeGuardado = "Aplicación marcada como revisada."
+                                    guardando = true
+                                    errorGuardado = null
+                                    scope.launch {
+                                        try {
+                                            repositorio.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
+                                            app = repositorio.obtenerAplicacion(id)
+                                            mensajeGuardado = "Aplicación marcada como revisada."
+                                        } catch (exception: Exception) {
+                                            errorGuardado = exception.message ?: "No se pudo marcar como revisada."
+                                        } finally {
+                                            guardando = false
+                                        }
+                                    }
                                 },
+                                enabled = !guardando,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp),
@@ -312,6 +359,9 @@ fun DetalleAplicacionScreen(
                                 Spacer(Modifier.size(8.dp))
                                 Text("Marcar como revisada")
                             }
+                        }
+                        if (errorGuardado != null) {
+                            Text(errorGuardado ?: "", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -353,11 +403,22 @@ fun HistorialScreen(
     onAbrir: (Int) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val aplicaciones = remember { repositorio.obtenerAplicaciones() }
-    val trazabilidad = remember { repositorio.obtenerTrazabilidad() }
+    val historyLoad = rememberRepositoryLoad(Unit) {
+        repositorio.obtenerAplicaciones() to repositorio.obtenerTrazabilidad()
+    }
+    val aplicaciones = historyLoad.value?.first.orEmpty()
+    val trazabilidad = historyLoad.value?.second.orEmpty()
 
     PantallaBase(titulo = "Historial", onVolver = onVolver) { pad ->
-        Column(Modifier.padding(pad)) {
+        if (historyLoad.loading) {
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else if (historyLoad.error != null) {
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(historyLoad.error, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            }
+        } else Column(Modifier.padding(pad)) {
             TabRow(
                 selectedTabIndex = tab,
                 containerColor = Color.White,

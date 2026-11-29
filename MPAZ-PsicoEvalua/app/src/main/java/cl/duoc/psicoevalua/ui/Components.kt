@@ -81,9 +81,39 @@ import androidx.compose.material.icons.automirrored.filled.List
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
 import cl.duoc.psicoevalua.domain.model.Rol
+import cl.duoc.psicoevalua.data.remote.RepositoryException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)
+
+data class RepositoryLoad<T>(
+    val value: T? = null,
+    val loading: Boolean = true,
+    val error: String? = null
+)
+
+@Composable
+fun <T> rememberRepositoryLoad(key: Any?, load: suspend () -> T): RepositoryLoad<T> {
+    var state by remember(key) { mutableStateOf(RepositoryLoad<T>()) }
+    val latestLoad by androidx.compose.runtime.rememberUpdatedState(load)
+    LaunchedEffect(key) {
+        state = RepositoryLoad()
+        try {
+            state = RepositoryLoad(value = latestLoad(), loading = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            val message = when (exception) {
+                is RepositoryException -> exception.message
+                is java.io.IOException -> "No se pudo conectar con el servidor. Revisa la conexión e inténtalo nuevamente."
+                else -> exception.message ?: "No se pudieron cargar los datos."
+            }
+            state = RepositoryLoad(loading = false, error = message)
+        }
+    }
+    return state
+}
 
 @Composable
 fun BarraNavegacionInferior(

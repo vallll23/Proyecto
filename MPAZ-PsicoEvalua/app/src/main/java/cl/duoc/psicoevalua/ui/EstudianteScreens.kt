@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +71,7 @@ import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
+import kotlinx.coroutines.launch
 
 @Composable
 fun EstCodigoScreen(
@@ -83,6 +85,8 @@ fun EstCodigoScreen(
 ) {
     var codigo by rememberSaveable { mutableStateOf("") }
     var errorCodigo by remember { mutableStateOf<String?>(null) }
+    var cargando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     PantallaBase(
         titulo = "Ingreso del estudiante",
@@ -134,20 +138,31 @@ fun EstCodigoScreen(
                 BotonPrincipal(
                     texto = "Ingresar",
                     icono = Icons.AutoMirrored.Filled.ArrowForward,
+                    cargando = cargando,
+                    enabled = !cargando,
                     onClick = {
                         if (codigo.isBlank()) {
                             errorCodigo = "Ingresa el código que te entregó el psicólogo."
                         } else {
-                            when (val resultado = canjearCodigo(codigo, estudianteId)) {
-                                is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
-                                ResultadoCanjeCodigo.NoExiste ->
-                                    errorCodigo = "El código ingresado no existe."
-                                ResultadoCanjeCodigo.NoCorrespondeAlEstudiante ->
-                                    errorCodigo = "Este código no corresponde a tu cuenta."
-                                ResultadoCanjeCodigo.YaUtilizado ->
-                                    errorCodigo = "Este código ya fue utilizado."
-                                ResultadoCanjeCodigo.InstrumentoNoDisponible ->
-                                    errorCodigo = "El instrumento asignado ya no está disponible."
+                            cargando = true
+                            scope.launch {
+                                try {
+                                    when (val resultado = canjearCodigo(codigo, estudianteId)) {
+                                        is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
+                                        ResultadoCanjeCodigo.NoExiste ->
+                                            errorCodigo = "El código ingresado no existe."
+                                        ResultadoCanjeCodigo.NoCorrespondeAlEstudiante ->
+                                            errorCodigo = "Este código no corresponde a tu cuenta."
+                                        ResultadoCanjeCodigo.YaUtilizado ->
+                                            errorCodigo = "Este código ya fue utilizado."
+                                        ResultadoCanjeCodigo.InstrumentoNoDisponible ->
+                                            errorCodigo = "El instrumento asignado ya no está disponible."
+                                    }
+                                } catch (exception: Exception) {
+                                    errorCodigo = exception.message ?: "No se pudo validar el código."
+                                } finally {
+                                    cargando = false
+                                }
                             }
                         }
                     }
@@ -168,12 +183,22 @@ fun EstInstruccionesScreen(
     onVolver: () -> Unit,
     onComenzar: () -> Unit
 ) {
-    val app = remember(id, estudianteId) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
-    val inst = remember(app) {
+    val appLoad = rememberRepositoryLoad(id) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
+    val app = appLoad.value
+    val instrumentLoad = rememberRepositoryLoad(app?.instrumentoId) {
         app?.takeIf { it.estado == EstadoAplicacion.EN_DESARROLLO }
-            ?.let { repositorio.obtenerInstrumento(it.instrumentoId) }
+            ?.let { it.instrumentoSnapshot ?: repositorio.obtenerInstrumento(it.instrumentoId) }
     }
+    val inst = instrumentLoad.value
 
+    if (appLoad.loading || instrumentLoad.loading) {
+        PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        }
+        return
+    }
     if (inst == null) {
         PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
             Box(
@@ -183,7 +208,7 @@ fun EstInstruccionesScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No se encontró el instrumento asociado a esta aplicación.")
+                Text(appLoad.error ?: instrumentLoad.error ?: "No se encontró el instrumento asociado a esta aplicación.")
             }
         }
         return
@@ -239,11 +264,13 @@ fun EstCuestionarioScreen(
     onFinalizar: () -> Unit,
     onSalir: () -> Unit
 ) {
-    val app = remember(id, estudianteId) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
-    val inst = remember(app) {
+    val appLoad = rememberRepositoryLoad(id) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
+    val app = appLoad.value
+    val instrumentLoad = rememberRepositoryLoad(app?.instrumentoId) {
         app?.takeIf { it.estado == EstadoAplicacion.EN_DESARROLLO }
-            ?.let { repositorio.obtenerInstrumento(it.instrumentoId) }
+            ?.let { it.instrumentoSnapshot ?: repositorio.obtenerInstrumento(it.instrumentoId) }
     }
+    val inst = instrumentLoad.value
     val preguntas = inst?.preguntas ?: emptyList()
     val escala = inst?.escala ?: emptyList()
     val total = preguntas.size
@@ -254,9 +281,19 @@ fun EstCuestionarioScreen(
     }
     var dialogoSalir by remember { mutableStateOf(false) }
     var errorGuardado by remember { mutableStateOf<String?>(null) }
+    var guardando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     BackHandler { dialogoSalir = true }
 
+    if (appLoad.loading || instrumentLoad.loading) {
+        PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        }
+        return
+    }
     if (inst == null || total == 0) {
         PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
             Box(
@@ -271,7 +308,8 @@ fun EstCuestionarioScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        "No hay una actividad disponible para tu cuenta o el instrumento no contiene preguntas.",
+                        appLoad.error ?: instrumentLoad.error
+                            ?: "No hay una actividad disponible para tu cuenta o el instrumento no contiene preguntas.",
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center
                     )
@@ -373,15 +411,25 @@ fun EstCuestionarioScreen(
                 } else {
                     Button(
                         onClick = {
-                            val guardado = repositorio.registrarRespuestasAlumno(
-                                id,
-                                respuestas.toList(),
-                                estudianteId
-                            )
-                            if (guardado) onFinalizar()
-                            else errorGuardado = "No se pudieron guardar tus respuestas. Inténtalo nuevamente."
+                            guardando = true
+                            errorGuardado = null
+                            scope.launch {
+                                try {
+                                    val guardado = repositorio.registrarRespuestasAlumno(
+                                        id,
+                                        respuestas.toList(),
+                                        estudianteId
+                                    )
+                                    if (guardado) onFinalizar()
+                                    else errorGuardado = "No se pudieron guardar tus respuestas. Inténtalo nuevamente."
+                                } catch (exception: Exception) {
+                                    errorGuardado = exception.message ?: "No se pudieron guardar tus respuestas."
+                                } finally {
+                                    guardando = false
+                                }
+                            }
                         },
-                        enabled = respuestas.all { it >= 0 },
+                        enabled = respuestas.all { it >= 0 } && !guardando,
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp),

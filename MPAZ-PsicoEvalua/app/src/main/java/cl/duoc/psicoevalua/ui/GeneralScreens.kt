@@ -41,7 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.Usuario
+import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 
 private data class PuntoPrivacidad(val icono: ImageVector, val titulo: String, val texto: String)

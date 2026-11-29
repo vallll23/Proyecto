@@ -78,8 +78,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.List
-import cl.duoc.psicoevalua.data.EstadoAplicacion
-import cl.duoc.psicoevalua.data.EstadoInstrumento
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
 import kotlinx.coroutines.delay
 
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)

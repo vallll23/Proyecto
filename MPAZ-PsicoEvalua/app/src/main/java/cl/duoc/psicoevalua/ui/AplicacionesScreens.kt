@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duoc.psicoevalua.domain.model.Aplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
-import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.AuditRepository
 import cl.duoc.psicoevalua.domain.repository.AuthRepository

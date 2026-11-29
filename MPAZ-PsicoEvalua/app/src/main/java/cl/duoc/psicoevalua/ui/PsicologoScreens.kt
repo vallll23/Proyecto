@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.sp
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
 import cl.duoc.psicoevalua.domain.model.Instrumento
-import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.AuthRepository
 import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
@@ -536,7 +535,7 @@ fun CrearAplicacionScreen(
     onVolver: () -> Unit,
     onGenerarCodigo: (String) -> Unit
 ) {
-    var estudianteSeleccionado by remember { mutableStateOf<cl.duoc.psicoevalua.domain.model.Usuario?>(null) }
+    var estudianteSeleccionado by remember { mutableStateOf<Usuario?>(null) }
     var curso by rememberSaveable { mutableStateOf("") }
     var seleccionado by rememberSaveable { mutableIntStateOf(instrumentoInicial) }
     var expandido by remember { mutableStateOf(false) }

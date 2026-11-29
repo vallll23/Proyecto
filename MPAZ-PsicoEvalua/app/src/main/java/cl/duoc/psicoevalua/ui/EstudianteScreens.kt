@@ -34,7 +34,6 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,7 +54,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,33 +65,23 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
-import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
-import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
-import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
-import kotlinx.coroutines.launch
+import cl.duoc.psicoevalua.data.DatabaseHelper
+import cl.duoc.psicoevalua.data.EstadoAplicacion
 
 @Composable
 fun EstCodigoScreen(
     nombre: String,
-    canjearCodigo: CanjearCodigoEvaluacion,
-    estudianteId: Long,
+    db: DatabaseHelper,
     onContinuar: (Int) -> Unit,
     onPrivacidad: () -> Unit,
-    onPerfil: () -> Unit,
     onSalir: () -> Unit
 ) {
     var codigo by rememberSaveable { mutableStateOf("") }
     var errorCodigo by remember { mutableStateOf<String?>(null) }
-    var cargando by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     PantallaBase(
         titulo = "Ingreso del estudiante",
         acciones = {
-            IconButton(onClick = onPerfil) {
-                Icon(Icons.Filled.Person, contentDescription = "Perfil")
-            }
             IconButton(onClick = onSalir) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Cerrar sesión")
             }
@@ -138,31 +126,16 @@ fun EstCodigoScreen(
                 BotonPrincipal(
                     texto = "Ingresar",
                     icono = Icons.AutoMirrored.Filled.ArrowForward,
-                    cargando = cargando,
-                    enabled = !cargando,
                     onClick = {
                         if (codigo.isBlank()) {
                             errorCodigo = "Ingresa el código que te entregó el psicólogo."
                         } else {
-                            cargando = true
-                            scope.launch {
-                                try {
-                                    when (val resultado = canjearCodigo(codigo, estudianteId)) {
-                                        is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
-                                        ResultadoCanjeCodigo.NoExiste ->
-                                            errorCodigo = "El código ingresado no existe."
-                                        ResultadoCanjeCodigo.NoCorrespondeAlEstudiante ->
-                                            errorCodigo = "Este código no corresponde a tu cuenta."
-                                        ResultadoCanjeCodigo.YaUtilizado ->
-                                            errorCodigo = "Este código ya fue utilizado."
-                                        ResultadoCanjeCodigo.InstrumentoNoDisponible ->
-                                            errorCodigo = "El instrumento asignado ya no está disponible."
-                                    }
-                                } catch (exception: Exception) {
-                                    errorCodigo = exception.message ?: "No se pudo validar el código."
-                                } finally {
-                                    cargando = false
-                                }
+                            val app = db.buscarAplicacionPorCodigo(codigo)
+                            when {
+                                app == null -> errorCodigo = "El código ingresado no existe."
+                                app.estado != EstadoAplicacion.PENDIENTE && app.estado != EstadoAplicacion.EN_DESARROLLO ->
+                                    errorCodigo = "Este código ya fue utilizado."
+                                else -> onContinuar(app.id)
                             }
                         }
                     }
@@ -178,27 +151,13 @@ fun EstCodigoScreen(
 @Composable
 fun EstInstruccionesScreen(
     id: Int,
-    repositorio: PsicoEvaluaRepository,
-    estudianteId: Long,
+    db: DatabaseHelper,
     onVolver: () -> Unit,
     onComenzar: () -> Unit
 ) {
-    val appLoad = rememberRepositoryLoad(id) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
-    val app = appLoad.value
-    val instrumentLoad = rememberRepositoryLoad(app?.instrumentoId) {
-        app?.takeIf { it.estado == EstadoAplicacion.EN_DESARROLLO }
-            ?.let { it.instrumentoSnapshot ?: repositorio.obtenerInstrumento(it.instrumentoId) }
-    }
-    val inst = instrumentLoad.value
+    val app = remember(id) { db.obtenerAplicacion(id) }
+    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
 
-    if (appLoad.loading || instrumentLoad.loading) {
-        PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator()
-            }
-        }
-        return
-    }
     if (inst == null) {
         PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
             Box(
@@ -208,7 +167,7 @@ fun EstInstruccionesScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(appLoad.error ?: instrumentLoad.error ?: "No se encontró el instrumento asociado a esta aplicación.")
+                Text("No se encontró el instrumento asociado a esta aplicación.")
             }
         }
         return
@@ -259,18 +218,13 @@ fun EstInstruccionesScreen(
 @Composable
 fun EstCuestionarioScreen(
     id: Int,
-    repositorio: PsicoEvaluaRepository,
-    estudianteId: Long,
+    db: DatabaseHelper,
+    nombreEstudiante: String,
     onFinalizar: () -> Unit,
     onSalir: () -> Unit
 ) {
-    val appLoad = rememberRepositoryLoad(id) { repositorio.obtenerAplicacionEstudiante(id, estudianteId) }
-    val app = appLoad.value
-    val instrumentLoad = rememberRepositoryLoad(app?.instrumentoId) {
-        app?.takeIf { it.estado == EstadoAplicacion.EN_DESARROLLO }
-            ?.let { it.instrumentoSnapshot ?: repositorio.obtenerInstrumento(it.instrumentoId) }
-    }
-    val inst = instrumentLoad.value
+    val app = remember(id) { db.obtenerAplicacion(id) }
+    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
     val preguntas = inst?.preguntas ?: emptyList()
     val escala = inst?.escala ?: emptyList()
     val total = preguntas.size
@@ -280,20 +234,9 @@ fun EstCuestionarioScreen(
         mutableStateListOf<Int>().apply { repeat(total) { add(-1) } }
     }
     var dialogoSalir by remember { mutableStateOf(false) }
-    var errorGuardado by remember { mutableStateOf<String?>(null) }
-    var guardando by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     BackHandler { dialogoSalir = true }
 
-    if (appLoad.loading || instrumentLoad.loading) {
-        PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator()
-            }
-        }
-        return
-    }
     if (inst == null || total == 0) {
         PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
             Box(
@@ -308,8 +251,7 @@ fun EstCuestionarioScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        appLoad.error ?: instrumentLoad.error
-                            ?: "No hay una actividad disponible para tu cuenta o el instrumento no contiene preguntas.",
+                        "Este instrumento no contiene preguntas disponibles.",
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center
                     )
@@ -411,25 +353,10 @@ fun EstCuestionarioScreen(
                 } else {
                     Button(
                         onClick = {
-                            guardando = true
-                            errorGuardado = null
-                            scope.launch {
-                                try {
-                                    val guardado = repositorio.registrarRespuestasAlumno(
-                                        id,
-                                        respuestas.toList(),
-                                        estudianteId
-                                    )
-                                    if (guardado) onFinalizar()
-                                    else errorGuardado = "No se pudieron guardar tus respuestas. Inténtalo nuevamente."
-                                } catch (exception: Exception) {
-                                    errorGuardado = exception.message ?: "No se pudieron guardar tus respuestas."
-                                } finally {
-                                    guardando = false
-                                }
-                            }
+                            db.registrarRespuestasAlumno(id, respuestas.toList(), nombreEstudiante)
+                            onFinalizar()
                         },
-                        enabled = respuestas.all { it >= 0 } && !guardando,
+                        enabled = respuestas.all { it >= 0 },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp),
@@ -440,9 +367,6 @@ fun EstCuestionarioScreen(
                         Text("Finalizar", fontSize = 17.sp)
                     }
                 }
-            }
-            if (errorGuardado != null) {
-                Text(errorGuardado ?: "", color = MaterialTheme.colorScheme.error)
             }
         }
     }

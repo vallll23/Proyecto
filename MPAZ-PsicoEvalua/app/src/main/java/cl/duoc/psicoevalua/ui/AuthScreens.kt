@@ -26,13 +26,16 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,9 +62,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
-import cl.duoc.psicoevalua.domain.model.Usuario
-import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
+import cl.duoc.psicoevalua.data.DatabaseHelper
+import cl.duoc.psicoevalua.data.ResultadoRegistro
+import cl.duoc.psicoevalua.data.Rol
+import cl.duoc.psicoevalua.data.Usuario
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -127,7 +131,7 @@ fun SplashScreen(onTerminar: () -> Unit) {
 
 @Composable
 fun LoginScreen(
-    repositorio: PsicoEvaluaRepository,
+    db: DatabaseHelper,
     onExito: (Usuario) -> Unit,
     onIrRegistro: () -> Unit
 ) {
@@ -159,19 +163,13 @@ fun LoginScreen(
             cargando = true
             error = null
             scope.launch {
-                try {
-                    val usuario = withContext(Dispatchers.IO) { repositorio.autenticar(correo, clave) }
-                    if (usuario != null) {
-                        onExito(usuario)
-                    } else {
-                        error = "Correo o contraseña incorrectos."
-                        intentosFallidos++
-                    }
-                } catch (exception: Exception) {
-                    error = exception.message ?: "No se pudo iniciar sesión. Inténtalo nuevamente."
+                val usuario = withContext(Dispatchers.IO) { db.autenticar(correo, clave) }
+                cargando = false
+                if (usuario != null) {
+                    onExito(usuario)
+                } else {
+                    error = "Correo o contraseña incorrectos."
                     intentosFallidos++
-                } finally {
-                    cargando = false
                 }
             }
         }
@@ -273,7 +271,7 @@ fun LoginScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegistroScreen(
-    repositorio: PsicoEvaluaRepository,
+    db: DatabaseHelper,
     onVolver: () -> Unit,
     onRegistrado: () -> Unit
 ) {
@@ -281,6 +279,7 @@ fun RegistroScreen(
     var correo by rememberSaveable { mutableStateOf("") }
     var clave by rememberSaveable { mutableStateOf("") }
     var confirmar by rememberSaveable { mutableStateOf("") }
+    var rol by rememberSaveable { mutableStateOf(Rol.PSICOLOGO.name) }
     var verClave by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
     var errorGeneral by remember { mutableStateOf<String?>(null) }
@@ -307,18 +306,13 @@ fun RegistroScreen(
         if (valido) {
             cargando = true
             scope.launch {
-                try {
-                    val resultado = withContext(Dispatchers.IO) {
-                        repositorio.registrarEstudiante(nombre, correo, clave)
-                    }
-                    when (resultado) {
-                        is ResultadoRegistro.Exito -> exito = true
-                        is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
-                    }
-                } catch (exception: Exception) {
-                    errorGeneral = exception.message ?: "No se pudo crear la cuenta."
-                } finally {
-                    cargando = false
+                val resultado = withContext(Dispatchers.IO) {
+                    db.registrarUsuario(nombre, correo, clave, Rol.valueOf(rol))
+                }
+                cargando = false
+                when (resultado) {
+                    is ResultadoRegistro.Exito -> exito = true
+                    is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
                 }
             }
         }
@@ -373,9 +367,23 @@ fun RegistroScreen(
             }
             Aparecer(5) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Perfil: Estudiante", fontWeight = FontWeight.SemiBold)
+                    Text("Perfil", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterChip(
+                            selected = rol == Rol.PSICOLOGO.name,
+                            onClick = { rol = Rol.PSICOLOGO.name },
+                            label = { Text(Rol.PSICOLOGO.etiqueta) },
+                            leadingIcon = { Icon(Icons.Filled.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                        FilterChip(
+                            selected = rol == Rol.ESTUDIANTE.name,
+                            onClick = { rol = Rol.ESTUDIANTE.name },
+                            label = { Text(Rol.ESTUDIANTE.etiqueta) },
+                            leadingIcon = { Icon(Icons.Filled.School, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                    }
                     Text(
-                        "Las cuentas de psicólogo son autorizadas por la institución y no se crean desde el registro público.",
+                        "En una versión real, el perfil de psicólogo lo asignaría la institución.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )

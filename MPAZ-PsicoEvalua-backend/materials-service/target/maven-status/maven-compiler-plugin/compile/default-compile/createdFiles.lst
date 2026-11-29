@@ -1,0 +1,15 @@
+cl\duoc\psicoevalua\materials\api\ApiExceptionHandler$ApiError.class
+cl\duoc\psicoevalua\materials\config\SecurityConfiguration.class
+cl\duoc\psicoevalua\materials\api\ApiExceptionHandler.class
+cl\duoc\psicoevalua\materials\api\dto\InstrumentRequest.class
+cl\duoc\psicoevalua\materials\api\InstrumentController.class
+cl\duoc\psicoevalua\materials\MaterialsServiceApplication.class
+cl\duoc\psicoevalua\materials\config\OpenApiConfiguration.class
+cl\duoc\psicoevalua\materials\api\dto\InstrumentResponse.class
+cl\duoc\psicoevalua\materials\service\InstrumentNotFoundException.class
+cl\duoc\psicoevalua\materials\service\InstrumentService.class
+cl\duoc\psicoevalua\materials\repository\InstrumentRepository.class
+cl\duoc\psicoevalua\materials\config\JwtConfiguration.class
+cl\duoc\psicoevalua\materials\domain\InstrumentStatus.class
+cl\duoc\psicoevalua\materials\domain\Instrument.class
+cl\duoc\psicoevalua\materials\service\InvalidInstrumentException.class

@@ -1,9 +1,0 @@
-unit: authentication-ui
-commit: false
-candidate_splits:
-  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/AuthScreens.kt:129-396"
-    drivers: [concern_split]
-    rationale: "Login/token lifecycle and student registration are separate operations and may need distinct API error/loading flows, although the current UI shares one source file and route graph."
-    source_slice:
-      file: "app/src/main/java/cl/duoc/psicoevalua/ui/AuthScreens.kt"
-      lines: [129, 396]

@@ -78,62 +78,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.List
-import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
-import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
-import cl.duoc.psicoevalua.domain.model.Rol
-import cl.duoc.psicoevalua.data.remote.RepositoryException
-import kotlinx.coroutines.CancellationException
+import cl.duoc.psicoevalua.data.EstadoAplicacion
+import cl.duoc.psicoevalua.data.EstadoInstrumento
 import kotlinx.coroutines.delay
 
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)
 
-data class RepositoryLoad<T>(
-    val value: T? = null,
-    val loading: Boolean = true,
-    val error: String? = null
-)
-
-@Composable
-fun <T> rememberRepositoryLoad(key: Any?, load: suspend () -> T): RepositoryLoad<T> {
-    var state by remember(key) { mutableStateOf(RepositoryLoad<T>()) }
-    val latestLoad by androidx.compose.runtime.rememberUpdatedState(load)
-    LaunchedEffect(key) {
-        state = RepositoryLoad()
-        try {
-            state = RepositoryLoad(value = latestLoad(), loading = false)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (exception: Exception) {
-            val message = when (exception) {
-                is RepositoryException -> exception.message
-                is java.io.IOException -> "No se pudo conectar con el servidor. Revisa la conexión e inténtalo nuevamente."
-                else -> exception.message ?: "No se pudieron cargar los datos."
-            }
-            state = RepositoryLoad(loading = false, error = message)
-        }
-    }
-    return state
-}
-
 @Composable
 fun BarraNavegacionInferior(
-    rol: Rol?,
     rutaActual: String?,
     alSeleccionar: (String) -> Unit
 ){
-    val items = if (rol == Rol.ESTUDIANTE) {
-        listOf(
-            ItemNav(Rutas.EST_CODIGO, Icons.Filled.Home, "Inicio"),
-            ItemNav(Rutas.PERFIL, Icons.Filled.Person, "Perfil")
-        )
-    } else {
-        listOf(
-            ItemNav(Rutas.PSI_HOME,Icons.Filled.Home,"Inicio"),
-            ItemNav(Rutas.CATALOGO, Icons.AutoMirrored.Filled.List,"Catálogo"),
-            ItemNav(Rutas.HISTORIAL, Icons.Filled.History,"Historial"),
-            ItemNav(Rutas.PERFIL,Icons.Filled.Person,"Perfil")
-        )
-    }
+    val items = listOf(
+        ItemNav(Rutas.PSI_HOME,Icons.Filled.Home,"Inicio"),
+        ItemNav(Rutas.CATALOGO, Icons.AutoMirrored.Filled.List,"Catálogo"),
+        ItemNav(Rutas.HISTORIAL, Icons.Filled.History,"Historial"),
+        ItemNav(Rutas.PERFIL,Icons.Filled.Person,"Perfil")
+    )
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp

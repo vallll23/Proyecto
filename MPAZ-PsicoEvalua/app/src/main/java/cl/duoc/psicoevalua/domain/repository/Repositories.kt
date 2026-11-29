@@ -4,42 +4,46 @@ import cl.duoc.psicoevalua.domain.model.Aplicacion
 import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.RegistroTraza
 import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
+import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
 import cl.duoc.psicoevalua.domain.model.Usuario
 
 interface AuthRepository {
-    fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro
-    fun autenticar(correo: String, clave: String): Usuario?
-    fun obtenerEstudiantes(): List<Usuario>
+    suspend fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro
+    suspend fun autenticar(correo: String, clave: String): Usuario?
+    suspend fun obtenerEstudiantes(): List<Usuario>
+    fun cerrarSesion()
 }
 
 interface InstrumentRepository {
-    fun obtenerInstrumentos(): List<Instrumento>
-    fun obtenerInstrumento(id: Int): Instrumento?
-    fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
-    fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
+    suspend fun obtenerInstrumentos(): List<Instrumento>
+    suspend fun obtenerInstrumento(id: Int): Instrumento?
+    suspend fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
+    suspend fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String): Long
 }
 
 interface EvaluationRepository {
-    fun crearAplicacion(
+    suspend fun crearAplicacion(
         estudiante: Usuario,
         curso: String,
         instrumentoId: Int,
         correoPsicologo: String
     ): Pair<Long, String>
 
-    fun buscarAplicacionPorCodigo(codigo: String): Aplicacion?
-    fun obtenerAplicaciones(): List<Aplicacion>
-    fun obtenerAplicacion(id: Int): Aplicacion?
-    fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long): Aplicacion?
-    fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean
-    fun guardarObservacion(
+    suspend fun buscarAplicacionPorCodigo(codigo: String): Aplicacion?
+    suspend fun canjearCodigo(codigo: String, estudianteId: Long): ResultadoCanjeCodigo
+    suspend fun obtenerAplicaciones(): List<Aplicacion>
+    suspend fun obtenerAplicacion(id: Int): Aplicacion?
+    suspend fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long): Aplicacion?
+    suspend fun iniciarAplicacion(aplicacionId: Int, estudianteId: Long): Boolean
+    suspend fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean
+    suspend fun guardarObservacion(
         aplicacionId: Int,
         observacion: String,
         marcarRevisada: Boolean,
         correoPsicologo: String
     ): Boolean
 
-    fun reasignarEstudiante(
+    suspend fun reasignarEstudiante(
         aplicacionId: Int,
         estudianteId: Long,
         psicologoId: Long
@@ -48,8 +52,8 @@ interface EvaluationRepository {
 }
 
 interface AuditRepository {
-    fun registrarTraza(usuario: String, accion: String)
-    fun obtenerTrazabilidad(): List<RegistroTraza>
+    suspend fun registrarTraza(usuario: String, accion: String)
+    suspend fun obtenerTrazabilidad(): List<RegistroTraza>
 }
 
 interface PsicoEvaluaRepository :

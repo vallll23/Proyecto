@@ -8,7 +8,9 @@ import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
 import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
 import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
+import cl.duoc.psicoevalua.domain.usecase.IniciarEvaluacionEstudiante
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +22,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LocalRepositoryFlowTest {
     @Test
-    fun localAccountsMaterialsAssignmentsResponsesAndReviewRemainAvailable() {
+    fun localAccountsMaterialsAssignmentsResponsesAndReviewRemainAvailable() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "flows-${UUID.randomUUID()}.db"
         val repository = LocalPsicoEvaluaRepository(context, databaseName)
@@ -82,6 +84,18 @@ class LocalRepositoryFlowTest {
                 ResultadoCanjeCodigo.NoPerteneceAlEstudiante,
                 redeem(code, originalStudent.id)
             )
+            val start = IniciarEvaluacionEstudiante(repository)
+            assertFalse(start(assignmentId.toInt(), originalStudent.id))
+            assertEquals(
+                EstadoAplicacion.PENDIENTE,
+                repository.obtenerAplicacion(assignmentId.toInt())?.estado
+            )
+            assertTrue(start(assignmentId.toInt(), student.id))
+            assertEquals(
+                EstadoAplicacion.EN_DESARROLLO,
+                repository.obtenerAplicacion(assignmentId.toInt())?.estado
+            )
+            assertTrue(start(assignmentId.toInt(), student.id))
             assertNull(repository.obtenerAplicacionDeEstudiante(assignmentId.toInt(), originalStudent.id))
             assertFalse(
                 repository.registrarRespuestasAlumno(

@@ -342,6 +342,33 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             arrayOf(id.toString(), estudianteId.toString())
         ).use { c -> if (c.moveToFirst()) cursorAAplicacion(c) else null }
 
+    fun iniciarAplicacion(aplicacionId: Int, estudianteId: Long): Boolean {
+        val valores = ContentValues().apply {
+            put("estado", EstadoAplicacion.EN_DESARROLLO.name)
+            put("inicio", ahora())
+        }
+        val iniciada = writableDatabase.update(
+            "aplicaciones",
+            valores,
+            "id = ? AND student_id = ? AND estado = ?",
+            arrayOf(
+                aplicacionId.toString(),
+                estudianteId.toString(),
+                EstadoAplicacion.PENDIENTE.name
+            )
+        ) > 0
+        if (iniciada) {
+            val estudiante = obtenerUsuario(estudianteId)
+            registrarTraza(
+                estudiante?.correo ?: "estudiante:$estudianteId",
+                "Evaluación iniciada (Aplicación #$aplicacionId)"
+            )
+            return true
+        }
+        return obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)?.estado ==
+            EstadoAplicacion.EN_DESARROLLO
+    }
+
     fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
         val cv = ContentValues().apply {
             put("estado", EstadoAplicacion.FINALIZADA.name)
@@ -352,11 +379,10 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
         val actualizado = writableDatabase.update(
             "aplicaciones",
             cv,
-            "id = ? AND student_id = ? AND estado IN (?, ?)",
+            "id = ? AND student_id = ? AND estado = ?",
             arrayOf(
                 aplicacionId.toString(),
                 estudianteId.toString(),
-                EstadoAplicacion.PENDIENTE.name,
                 EstadoAplicacion.EN_DESARROLLO.name
             )
         ) > 0

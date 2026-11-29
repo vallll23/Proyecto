@@ -1,11 +1,6 @@
 # Java / Maven
 **/target/
-.mvn/
-.maven/
 *.class
-*.jar
-*.war
-*.ear
 *.log
 
 # Android / Gradle
@@ -33,10 +28,12 @@ local.properties
 *.key
 
 # Local databases and generated data
-**/data/
 *.db
 *.sqlite
 *.sqlite3
+*.mv.db
+*.lock.db
+*.trace.db
 
 # OS and temporary files
 Thumbs.db

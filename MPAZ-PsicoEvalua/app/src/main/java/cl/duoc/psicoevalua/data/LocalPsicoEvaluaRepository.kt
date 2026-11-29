@@ -1,12 +1,17 @@
 package cl.duoc.psicoevalua.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import cl.duoc.psicoevalua.domain.model.Aplicacion
 import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.RegistroTraza
 import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
+import cl.duoc.psicoevalua.domain.repository.RepositoryException
+import cl.duoc.psicoevalua.domain.rule.ReglaCanjeEvaluacion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class LocalPsicoEvaluaRepository(
     context: Context,
@@ -16,53 +21,72 @@ class LocalPsicoEvaluaRepository(
 
     fun close() = sqlite.close()
 
-    override fun registrarEstudiante(nombre: String, correo: String, clave: String) =
-        sqlite.registrarEstudiante(nombre, correo, clave)
+    override suspend fun registrarEstudiante(nombre: String, correo: String, clave: String) =
+        io { sqlite.registrarEstudiante(nombre, correo, clave) }
 
-    override fun autenticar(correo: String, clave: String) = sqlite.autenticar(correo, clave)
+    override suspend fun autenticar(correo: String, clave: String) =
+        io { sqlite.autenticar(correo, clave) }
 
-    override fun obtenerEstudiantes() = sqlite.obtenerEstudiantes()
+    override suspend fun obtenerEstudiantes() = io { sqlite.obtenerEstudiantes() }
 
-    override fun obtenerInstrumentos() = sqlite.obtenerInstrumentos()
+    override suspend fun obtenerInstrumentos() = io { sqlite.obtenerInstrumentos() }
 
-    override fun obtenerInstrumento(id: Int) = sqlite.obtenerInstrumento(id)
+    override suspend fun obtenerInstrumento(id: Int) = io { sqlite.obtenerInstrumento(id) }
 
-    override fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String) =
-        sqlite.crearInstrumento(instrumento, correoPsicologo)
+    override suspend fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String) =
+        io { sqlite.crearInstrumento(instrumento, correoPsicologo) }
 
-    override fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String) =
-        sqlite.modificarInstrumento(instrumento, correoPsicologo)
+    override suspend fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String) =
+        io { sqlite.modificarInstrumento(instrumento, correoPsicologo) }
 
-    override fun crearAplicacion(
+    override suspend fun crearAplicacion(
         estudiante: Usuario,
         curso: String,
         instrumentoId: Int,
         correoPsicologo: String
-    ) = sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo)
+    ) = io { sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo) }
 
-    override fun buscarAplicacionPorCodigo(codigo: String) = sqlite.buscarAplicacionPorCodigo(codigo)
+    override suspend fun buscarAplicacionPorCodigo(codigo: String) =
+        io { sqlite.buscarAplicacionPorCodigo(codigo) }
 
-    override fun obtenerAplicaciones() = sqlite.obtenerAplicaciones()
+    override suspend fun canjearCodigo(codigo: String, estudianteId: Long) =
+        io { ReglaCanjeEvaluacion.validar(sqlite.buscarAplicacionPorCodigo(codigo), estudianteId) }
 
-    override fun obtenerAplicacion(id: Int) = sqlite.obtenerAplicacion(id)
+    override suspend fun obtenerAplicaciones() = io { sqlite.obtenerAplicaciones() }
 
-    override fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long) =
-        sqlite.obtenerAplicacionDeEstudiante(id, estudianteId)
+    override suspend fun obtenerAplicacion(id: Int) = io { sqlite.obtenerAplicacion(id) }
 
-    override fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>) =
-        sqlite.registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas)
+    override suspend fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long) =
+        io { sqlite.obtenerAplicacionDeEstudiante(id, estudianteId) }
 
-    override fun guardarObservacion(
+    override suspend fun iniciarAplicacion(aplicacionId: Int, estudianteId: Long) =
+        io { sqlite.iniciarAplicacion(aplicacionId, estudianteId) }
+
+    override suspend fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>) =
+        io { sqlite.registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas) }
+
+    override suspend fun guardarObservacion(
         aplicacionId: Int,
         observacion: String,
         marcarRevisada: Boolean,
         correoPsicologo: String
-    ) = sqlite.guardarObservacion(aplicacionId, observacion, marcarRevisada, correoPsicologo)
+    ) = io { sqlite.guardarObservacion(aplicacionId, observacion, marcarRevisada, correoPsicologo) }
 
-    override fun reasignarEstudiante(aplicacionId: Int, estudianteId: Long, psicologoId: Long) =
-        sqlite.reasignarEstudiante(aplicacionId, estudianteId, psicologoId)
+    override suspend fun reasignarEstudiante(aplicacionId: Int, estudianteId: Long, psicologoId: Long) =
+        io { sqlite.reasignarEstudiante(aplicacionId, estudianteId, psicologoId) }
 
-    override fun registrarTraza(usuario: String, accion: String) = sqlite.registrarTraza(usuario, accion)
+    override suspend fun registrarTraza(usuario: String, accion: String) =
+        io { sqlite.registrarTraza(usuario, accion) }
 
-    override fun obtenerTrazabilidad(): List<RegistroTraza> = sqlite.obtenerTrazabilidad()
+    override suspend fun obtenerTrazabilidad(): List<RegistroTraza> = io { sqlite.obtenerTrazabilidad() }
+
+    override fun cerrarSesion() = Unit
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (error: SQLiteException) {
+            throw RepositoryException("No se pudo acceder a los datos locales.", error)
+        }
+    }
 }

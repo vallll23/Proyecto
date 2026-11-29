@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,7 +72,11 @@ import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
 import cl.duoc.psicoevalua.domain.repository.InstrumentRepository
 import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
 import cl.duoc.psicoevalua.domain.usecase.EnviarRespuestasEstudiante
+import cl.duoc.psicoevalua.domain.usecase.IniciarEvaluacionEstudiante
 import cl.duoc.psicoevalua.domain.usecase.ObtenerEvaluacionEstudiante
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun EstCodigoScreen(
@@ -84,6 +89,8 @@ fun EstCodigoScreen(
 ) {
     var codigo by rememberSaveable { mutableStateOf("") }
     var errorCodigo by remember { mutableStateOf<String?>(null) }
+    var verificando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     PantallaBase(
         titulo = "Ingreso del estudiante",
@@ -132,19 +139,34 @@ fun EstCodigoScreen(
                 BotonPrincipal(
                     texto = "Ingresar",
                     icono = Icons.AutoMirrored.Filled.ArrowForward,
+                    cargando = verificando,
                     onClick = {
                         if (codigo.isBlank()) {
                             errorCodigo = "Ingresa el código que te entregó el psicólogo."
-                        } else {
-                            when (val resultado = CanjearCodigoEvaluacion(evaluationRepository)(codigo, estudianteId)) {
-                                is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
-                                ResultadoCanjeCodigo.Inexistente -> errorCodigo = "El código ingresado no existe."
-                                ResultadoCanjeCodigo.SinEstudianteAsignado ->
-                                    errorCodigo = "Esta evaluación aún no está asignada a una cuenta. Solicita al psicólogo que la reasigne."
-                                ResultadoCanjeCodigo.NoPerteneceAlEstudiante ->
-                                    errorCodigo = "Este código no corresponde a la cuenta con la que iniciaste sesión."
-                                ResultadoCanjeCodigo.NoDisponible ->
-                                    errorCodigo = "Esta evaluación ya fue utilizada o no está disponible."
+                        } else if (!verificando) {
+                            verificando = true
+                            scope.launch {
+                                when (val operation = executeRepositoryOperation {
+                                    CanjearCodigoEvaluacion(evaluationRepository)(codigo, estudianteId)
+                                }) {
+                                    is RepositoryOperationResult.Success -> {
+                                        verificando = false
+                                        when (val resultado = operation.value) {
+                                            is ResultadoCanjeCodigo.Aceptado -> onContinuar(resultado.aplicacionId)
+                                            ResultadoCanjeCodigo.Inexistente -> errorCodigo = "El código ingresado no existe."
+                                            ResultadoCanjeCodigo.SinEstudianteAsignado ->
+                                                errorCodigo = "Esta evaluación aún no está asignada a una cuenta. Solicita al psicólogo que la reasigne."
+                                            ResultadoCanjeCodigo.NoPerteneceAlEstudiante ->
+                                                errorCodigo = "Este código no corresponde a la cuenta con la que iniciaste sesión."
+                                            ResultadoCanjeCodigo.NoDisponible ->
+                                                errorCodigo = "Esta evaluación ya fue utilizada o no está disponible."
+                                        }
+                                    }
+                                    is RepositoryOperationResult.Failure -> {
+                                        verificando = false
+                                        errorCodigo = operation.message
+                                    }
+                                }
                             }
                         }
                     }
@@ -166,10 +188,37 @@ fun EstInstruccionesScreen(
     onVolver: () -> Unit,
     onComenzar: () -> Unit
 ) {
-    val app = remember(id, estudianteId) {
+    val appLoad = rememberRepositoryLoad(id to estudianteId, null as cl.duoc.psicoevalua.domain.model.Aplicacion?) {
         ObtenerEvaluacionEstudiante(evaluationRepository)(id, estudianteId)
     }
-    val inst = remember(app) { app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) } }
+    val app = appLoad.value
+    val instrumentLoad = rememberRepositoryLoad(
+        app?.instrumentoId,
+        null as cl.duoc.psicoevalua.domain.model.Instrumento?
+    ) {
+        app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) }
+    }
+    val inst = instrumentLoad.value
+    val scope = rememberCoroutineScope()
+    var iniciando by remember(id, estudianteId) { mutableStateOf(false) }
+    var errorInicio by remember(id, estudianteId) { mutableStateOf<String?>(null) }
+
+    if (appLoad.loading || (app != null && instrumentLoad.loading)) {
+        PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Cargando evaluación…")
+            }
+        }
+        return
+    }
+    if (appLoad.error != null || instrumentLoad.error != null) {
+        PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(appLoad.error ?: instrumentLoad.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        return
+    }
 
     if (inst == null || app?.estado !in listOf(EstadoAplicacion.PENDIENTE, EstadoAplicacion.EN_DESARROLLO)) {
         PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
@@ -221,7 +270,31 @@ fun EstInstruccionesScreen(
                 }
             }
             Aparecer(3) {
-                BotonPrincipal(texto = "Comenzar", icono = Icons.Filled.PlayArrow, onClick = onComenzar)
+                errorInicio?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                }
+                BotonPrincipal(
+                    texto = "Comenzar",
+                    icono = Icons.Filled.PlayArrow,
+                    cargando = iniciando,
+                    onClick = {
+                        if (!iniciando) {
+                            iniciando = true
+                            errorInicio = null
+                            scope.launch {
+                                val iniciada = withContext(Dispatchers.IO) {
+                                    IniciarEvaluacionEstudiante(evaluationRepository)(id, estudianteId)
+                                }
+                                iniciando = false
+                                if (iniciada) {
+                                    onComenzar()
+                                } else {
+                                    errorInicio = "No se pudo iniciar esta evaluación. Verifica su estado y vuelve a intentarlo."
+                                }
+                            }
+                        }
+                    }
+                )
             }
         }
     }
@@ -237,10 +310,17 @@ fun EstCuestionarioScreen(
     onFinalizar: () -> Unit,
     onSalir: () -> Unit
 ) {
-    val app = remember(id, estudianteId) {
+    val appLoad = rememberRepositoryLoad(id to estudianteId, null as cl.duoc.psicoevalua.domain.model.Aplicacion?) {
         ObtenerEvaluacionEstudiante(evaluationRepository)(id, estudianteId)
     }
-    val inst = remember(app) { app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) } }
+    val app = appLoad.value
+    val instrumentLoad = rememberRepositoryLoad(
+        app?.instrumentoId,
+        null as cl.duoc.psicoevalua.domain.model.Instrumento?
+    ) {
+        app?.let { instrumentRepository.obtenerInstrumento(it.instrumentoId) }
+    }
+    val inst = instrumentLoad.value
     val preguntas = inst?.preguntas ?: emptyList()
     val escala = inst?.escala ?: emptyList()
     val total = preguntas.size
@@ -251,8 +331,27 @@ fun EstCuestionarioScreen(
         mutableStateListOf<Int>().apply { repeat(total) { add(-1) } }
     }
     var dialogoSalir by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     BackHandler { dialogoSalir = true }
+
+    if (appLoad.loading || (app != null && instrumentLoad.loading)) {
+        PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Cargando evaluación…")
+            }
+        }
+        return
+    }
+    if (appLoad.error != null || instrumentLoad.error != null) {
+        PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(appLoad.error ?: instrumentLoad.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        return
+    }
 
     if (inst == null || total == 0 ||
         app?.estado !in listOf(EstadoAplicacion.PENDIENTE, EstadoAplicacion.EN_DESARROLLO)
@@ -375,15 +474,30 @@ fun EstCuestionarioScreen(
                 } else {
                     Button(
                         onClick = {
-                            val guardado = EnviarRespuestasEstudiante(evaluationRepository)(
-                                id,
-                                estudianteId,
-                                respuestas.toList()
-                            )
-                            if (guardado) onFinalizar()
-                            else errorEnvio = "No se pudieron guardar las respuestas para esta evaluación."
+                            if (!guardando) {
+                                guardando = true
+                                scope.launch {
+                                    when (val result = executeRepositoryOperation {
+                                        EnviarRespuestasEstudiante(evaluationRepository)(
+                                            id,
+                                            estudianteId,
+                                            respuestas.toList()
+                                        )
+                                    }) {
+                                        is RepositoryOperationResult.Success -> {
+                                            guardando = false
+                                            if (result.value) onFinalizar()
+                                            else errorEnvio = "No se pudieron guardar las respuestas para esta evaluación."
+                                        }
+                                        is RepositoryOperationResult.Failure -> {
+                                            guardando = false
+                                            errorEnvio = result.message
+                                        }
+                                    }
+                                }
+                            }
                         },
-                        enabled = respuestas.all { it >= 0 },
+                        enabled = respuestas.all { it >= 0 } && !guardando,
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp),

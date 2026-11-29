@@ -7,45 +7,34 @@ import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
 import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
+import cl.duoc.psicoevalua.domain.rule.ReglaCanjeEvaluacion
 
 class CanjearCodigoEvaluacion(private val repository: EvaluationRepository) {
-    operator fun invoke(codigo: String, estudianteId: Long): ResultadoCanjeCodigo {
-        val aplicacion = repository.buscarAplicacionPorCodigo(codigo)
-        return ReglaCanjeEvaluacion.validar(aplicacion, estudianteId)
-    }
-}
-
-object ReglaCanjeEvaluacion {
-    fun validar(
-        aplicacion: cl.duoc.psicoevalua.domain.model.Aplicacion?,
-        estudianteId: Long
-    ): ResultadoCanjeCodigo {
-        if (aplicacion == null) return ResultadoCanjeCodigo.Inexistente
-        if (aplicacion.studentId == null) return ResultadoCanjeCodigo.SinEstudianteAsignado
-        if (aplicacion.studentId != estudianteId) return ResultadoCanjeCodigo.NoPerteneceAlEstudiante
-        if (aplicacion.estado != EstadoAplicacion.PENDIENTE &&
-            aplicacion.estado != EstadoAplicacion.EN_DESARROLLO
-        ) {
-            return ResultadoCanjeCodigo.NoDisponible
-        }
-
-        return ResultadoCanjeCodigo.Aceptado(aplicacion.id)
-    }
+    suspend operator fun invoke(codigo: String, estudianteId: Long) =
+        repository.canjearCodigo(codigo, estudianteId)
 }
 
 class ObtenerEvaluacionEstudiante(private val repository: EvaluationRepository) {
-    operator fun invoke(aplicacionId: Int, estudianteId: Long) =
+    suspend operator fun invoke(aplicacionId: Int, estudianteId: Long) =
         repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)
 }
 
-class EnviarRespuestasEstudiante(private val repository: EvaluationRepository) {
-    operator fun invoke(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
-        val aplicacion = repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId) ?: return false
-        if (aplicacion.estado != EstadoAplicacion.PENDIENTE &&
-            aplicacion.estado != EstadoAplicacion.EN_DESARROLLO
-        ) {
-            return false
+class IniciarEvaluacionEstudiante(private val repository: EvaluationRepository) {
+    suspend operator fun invoke(aplicacionId: Int, estudianteId: Long): Boolean {
+        val aplicacion =
+            repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId) ?: return false
+        return when (aplicacion.estado) {
+            EstadoAplicacion.PENDIENTE -> repository.iniciarAplicacion(aplicacionId, estudianteId)
+            EstadoAplicacion.EN_DESARROLLO -> true
+            EstadoAplicacion.FINALIZADA, EstadoAplicacion.REVISADA -> false
         }
+    }
+}
+
+class EnviarRespuestasEstudiante(private val repository: EvaluationRepository) {
+    suspend operator fun invoke(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
+        val aplicacion = repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId) ?: return false
+        if (aplicacion.estado != EstadoAplicacion.EN_DESARROLLO) return false
         return repository.registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas)
     }
 }

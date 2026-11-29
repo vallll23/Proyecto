@@ -90,6 +90,7 @@ fun AppNav() {
     val mostrarNavbar = usuario != null && (rutaActual in rutasConNavbar || rutaActual == Rutas.EST_CODIGO)
 
     fun irALogin() {
+        repository.cerrarSesion()
         usuario = null
         nav.navigate(Rutas.LOGIN) { popUpTo(nav.graph.id) { inclusive = true } }
     }

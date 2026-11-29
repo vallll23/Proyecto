@@ -3,6 +3,7 @@ package cl.duoc.psicoevalua.domain.usecase
 import cl.duoc.psicoevalua.domain.model.Aplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
+import cl.duoc.psicoevalua.domain.rule.ReglaCanjeEvaluacion
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

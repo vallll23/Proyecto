@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import cl.duoc.psicoevalua.domain.repository.AuditRepository
 import cl.duoc.psicoevalua.domain.repository.AuthRepository
 import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
 import cl.duoc.psicoevalua.domain.repository.InstrumentRepository
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +74,10 @@ fun TarjetaAplicacion(
     mostrarProgreso: Boolean,
     onClick: () -> Unit
 ) {
-    val inst = remember(app.instrumentoId) { instrumentRepository.obtenerInstrumento(app.instrumentoId) }
+    val instrumentLoad = rememberRepositoryLoad(app.instrumentoId, null as cl.duoc.psicoevalua.domain.model.Instrumento?) {
+        instrumentRepository.obtenerInstrumento(app.instrumentoId)
+    }
+    val inst = instrumentLoad.value
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -91,7 +96,7 @@ fun TarjetaAplicacion(
                 ChipEstado(app.estado.etiqueta, colorEstado(app.estado))
             }
             Text(
-                inst?.nombre ?: "Instrumento #${app.instrumentoId}",
+                inst?.nombre ?: instrumentLoad.error ?: "Instrumento #${app.instrumentoId}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -129,7 +134,7 @@ fun AplicacionesScreen(
     onAbrir: (Int) -> Unit
 ) {
     val supervisar = modo == "supervisar"
-    val lista = remember(modo) {
+    val applicationsLoad = rememberRepositoryLoad(modo, emptyList<Aplicacion>()) {
         evaluationRepository.obtenerAplicaciones().filter {
             if (supervisar) {
                 it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
@@ -138,12 +143,21 @@ fun AplicacionesScreen(
             }
         }
     }
+    val lista = applicationsLoad.value
 
     PantallaBase(
         titulo = if (supervisar) "Supervisar progreso" else "Revisar respuestas",
         onVolver = onVolver
     ) { pad ->
-        if (lista.isEmpty()) {
+        if (applicationsLoad.loading) {
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Cargando evaluaciones…")
+            }
+        } else if (applicationsLoad.error != null) {
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(applicationsLoad.error, color = MaterialTheme.colorScheme.error)
+            }
+        } else if (lista.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
                 Text("No hay aplicaciones en esta categoría.")
             }
@@ -185,8 +199,32 @@ fun DetalleAplicacionScreen(
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    var app by remember(id) { mutableStateOf(evaluationRepository.obtenerAplicacion(id)) }
+    var refreshKey by remember(id) { mutableIntStateOf(0) }
+    val appLoad = rememberRepositoryLoad(id to refreshKey, null as Aplicacion?) {
+        evaluationRepository.obtenerAplicacion(id)
+    }
+    var app by remember(id) { mutableStateOf<Aplicacion?>(null) }
+    LaunchedEffect(appLoad.value) {
+        if (appLoad.value != null) app = appLoad.value
+    }
     val actual = app
+
+    if (appLoad.loading && actual == null) {
+        PantallaBase(titulo = "Aplicación #$id", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Cargando evaluación…")
+            }
+        }
+        return
+    }
+    if (appLoad.error != null && actual == null) {
+        PantallaBase(titulo = "Aplicación #$id", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(appLoad.error, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        return
+    }
 
     if (actual == null) {
         PantallaBase(titulo = "Aplicación #$id", onVolver = onVolver) { pad ->
@@ -197,12 +235,22 @@ fun DetalleAplicacionScreen(
         return
     }
 
-    val inst = remember(actual.instrumentoId) { instrumentRepository.obtenerInstrumento(actual.instrumentoId) }
+    val instrumentLoad = rememberRepositoryLoad(
+        actual.instrumentoId,
+        null as cl.duoc.psicoevalua.domain.model.Instrumento?
+    ) { instrumentRepository.obtenerInstrumento(actual.instrumentoId) }
+    val inst = instrumentLoad.value
     val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
     val puntaje = remember(actual, inst) {
         inst?.let { CalcularPuntajeEvaluacion.calcular(actual, it) }
     }
-    val estudiantes = remember { authRepository.obtenerEstudiantes() }
+    val studentsLoad = rememberRepositoryLoad(Unit, emptyList<Usuario>()) {
+        authRepository.obtenerEstudiantes()
+    }
+    val estudiantes = studentsLoad.value
+    var guardando by remember { mutableStateOf(false) }
+    var reasignando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
     var mensajeGuardado by remember { mutableStateOf<String?>(null) }
@@ -236,6 +284,7 @@ fun DetalleAplicacionScreen(
                         InfoFila("Estudiante", actual.estudiante)
                         val cuentaVinculada = estudiantes.firstOrNull { it.id == actual.studentId }
                         InfoFila("Cuenta vinculada", cuentaVinculada?.correo ?: "Sin asignar")
+                        studentsLoad.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         InfoFila("Curso", actual.curso)
                         InfoFila("Instrumento", inst?.nombre ?: "—")
                         InfoFila("Inicio", actual.inicio)
@@ -333,29 +382,57 @@ fun DetalleAplicacionScreen(
                         BotonPrincipal(
                             texto = "Guardar observación",
                             icono = Icons.Filled.Edit,
+                            cargando = guardando,
                             onClick = {
-                                val guardado = evaluationRepository.guardarObservacion(
-                                    id, observacion, marcarRevisada = false, usuario.correo
-                                )
-                                if (guardado) {
-                                    app = evaluationRepository.obtenerAplicacion(id)
-                                    mensajeGuardado = "Observación guardada localmente."
-                                } else {
-                                    mensajeGuardado = "No se pudo guardar la observación."
+                                if (!guardando) {
+                                    guardando = true
+                                    scope.launch {
+                                        when (val operation = executeRepositoryOperation {
+                                            evaluationRepository.guardarObservacion(
+                                                id, observacion, marcarRevisada = false, usuario.correo
+                                            )
+                                        }) {
+                                            is RepositoryOperationResult.Success -> {
+                                                guardando = false
+                                                if (operation.value) {
+                                                    mensajeGuardado = "Observación guardada."
+                                                    refreshKey++
+                                                } else mensajeGuardado = "No se pudo guardar la observación."
+                                            }
+                                            is RepositoryOperationResult.Failure -> {
+                                                guardando = false
+                                                mensajeGuardado = operation.message
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         )
                         if (actual.estado == EstadoAplicacion.FINALIZADA) {
                             OutlinedButton(
+                                enabled = !guardando,
                                 onClick = {
-                                    val guardado = evaluationRepository.guardarObservacion(
-                                        id, observacion, marcarRevisada = true, usuario.correo
-                                    )
-                                    if (guardado) {
-                                        app = evaluationRepository.obtenerAplicacion(id)
-                                        mensajeGuardado = "Aplicación marcada como revisada."
-                                    } else {
-                                        mensajeGuardado = "No se pudo actualizar la aplicación."
+                                    if (!guardando) {
+                                        guardando = true
+                                        scope.launch {
+                                            when (val operation = executeRepositoryOperation {
+                                                evaluationRepository.guardarObservacion(
+                                                    id, observacion, marcarRevisada = true, usuario.correo
+                                                )
+                                            }) {
+                                                is RepositoryOperationResult.Success -> {
+                                                    guardando = false
+                                                    if (operation.value) {
+                                                        mensajeGuardado = "Aplicación marcada como revisada."
+                                                        refreshKey++
+                                                    } else mensajeGuardado = "No se pudo actualizar la aplicación."
+                                                }
+                                                is RepositoryOperationResult.Failure -> {
+                                                    guardando = false
+                                                    mensajeGuardado = operation.message
+                                                }
+                                            }
+                                        }
                                     }
                                 },
                                 modifier = Modifier
@@ -386,7 +463,7 @@ fun DetalleAplicacionScreen(
                             "La evaluación solo se vinculará después de confirmar."
                     )
                     if (estudiantes.isEmpty()) {
-                        Text("No hay cuentas de estudiante registradas.")
+                        Text(studentsLoad.error ?: "No hay cuentas de estudiante registradas.")
                     } else {
                         estudiantes.forEach { estudiante ->
                             Row(
@@ -413,15 +490,29 @@ fun DetalleAplicacionScreen(
                     enabled = estudianteSeleccionado != null,
                     onClick = {
                         val destino = estudianteSeleccionado
-                        if (destino != null &&
-                            evaluationRepository.reasignarEstudiante(id, destino.id, usuario.id)
-                        ) {
-                            app = evaluationRepository.obtenerAplicacion(id)
-                            mensajeGuardado = "Evaluación vinculada. La acción quedó registrada en trazabilidad."
-                            reasignar = false
-                        } else {
-                            mensajeGuardado = "No se pudo vincular la evaluación. Actualiza la pantalla e inténtalo de nuevo."
-                            reasignar = false
+                        if (destino != null && !reasignando) {
+                            reasignando = true
+                            scope.launch {
+                                when (val operation = executeRepositoryOperation {
+                                    evaluationRepository.reasignarEstudiante(id, destino.id, usuario.id)
+                                }) {
+                                    is RepositoryOperationResult.Success -> {
+                                        reasignando = false
+                                        if (operation.value) {
+                                            mensajeGuardado = "Evaluación vinculada. La acción quedó registrada en trazabilidad."
+                                            refreshKey++
+                                        } else {
+                                            mensajeGuardado = "No se pudo vincular la evaluación. Actualiza la pantalla e inténtalo de nuevo."
+                                        }
+                                        reasignar = false
+                                    }
+                                    is RepositoryOperationResult.Failure -> {
+                                        reasignando = false
+                                        mensajeGuardado = operation.message
+                                        reasignar = false
+                                    }
+                                }
+                            }
                         }
                     }
                 ) { Text("Confirmar vínculo") }
@@ -468,8 +559,14 @@ fun HistorialScreen(
     onAbrir: (Int) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val aplicaciones = remember { evaluationRepository.obtenerAplicaciones() }
-    val trazabilidad = remember { auditRepository.obtenerTrazabilidad() }
+    val applicationsLoad = rememberRepositoryLoad(Unit, emptyList<Aplicacion>()) {
+        evaluationRepository.obtenerAplicaciones()
+    }
+    val auditLoad = rememberRepositoryLoad(Unit, emptyList<cl.duoc.psicoevalua.domain.model.RegistroTraza>()) {
+        auditRepository.obtenerTrazabilidad()
+    }
+    val aplicaciones = applicationsLoad.value
+    val trazabilidad = auditLoad.value
 
     PantallaBase(titulo = "Historial", onVolver = onVolver) { pad ->
         Column(Modifier.padding(pad)) {
@@ -487,6 +584,9 @@ fun HistorialScreen(
                 label = "historialTab"
             ) { actual ->
                 if (actual == 0) {
+                    if (applicationsLoad.error != null) {
+                        Text(applicationsLoad.error, color = MaterialTheme.colorScheme.error)
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -503,6 +603,9 @@ fun HistorialScreen(
                         }
                     }
                 } else {
+                    if (auditLoad.error != null) {
+                        Text(auditLoad.error, color = MaterialTheme.colorScheme.error)
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)

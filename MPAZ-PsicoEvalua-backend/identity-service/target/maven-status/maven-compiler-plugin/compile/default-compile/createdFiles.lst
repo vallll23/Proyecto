@@ -5,7 +5,6 @@ cl\duoc\psicoevalua\identity\service\AuthService.class
 cl\duoc\psicoevalua\identity\config\SecurityConfiguration.class
 cl\duoc\psicoevalua\identity\api\ApiExceptionHandler.class
 cl\duoc\psicoevalua\identity\api\dto\ApiErrorResponse.class
-cl\duoc\psicoevalua\identity\service\StudentNotFoundException.class
 cl\duoc\psicoevalua\identity\config\BootstrapPsychologistProperties.class
 cl\duoc\psicoevalua\identity\api\dto\AuthResponse.class
 cl\duoc\psicoevalua\identity\api\dto\LoginRequest.class

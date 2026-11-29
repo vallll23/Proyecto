@@ -51,21 +51,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.Aplicacion
-import cl.duoc.psicoevalua.data.DatabaseHelper
-import cl.duoc.psicoevalua.data.DatosDemo
-import cl.duoc.psicoevalua.data.EstadoAplicacion
-import cl.duoc.psicoevalua.data.Usuario
+import cl.duoc.psicoevalua.domain.model.Aplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
+import cl.duoc.psicoevalua.domain.usecase.calcularPuntajeEvaluacion
+import cl.duoc.psicoevalua.domain.usecase.puntajeMaximoEvaluacion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TarjetaAplicacion(
     app: Aplicacion,
-    db: DatabaseHelper,
+    repositorio: PsicoEvaluaRepository,
     mostrarProgreso: Boolean,
     onClick: () -> Unit
 ) {
-    val inst = remember(app.instrumentoId) { db.obtenerInstrumento(app.instrumentoId) }
+    val inst = remember(app.instrumentoId) { repositorio.obtenerInstrumento(app.instrumentoId) }
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -108,13 +109,13 @@ fun TarjetaAplicacion(
 @Composable
 fun AplicacionesScreen(
     modo: String,
-    db: DatabaseHelper,
+    repositorio: PsicoEvaluaRepository,
     onVolver: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     val supervisar = modo == "supervisar"
     val lista = remember(modo) {
-        db.obtenerAplicaciones().filter {
+        repositorio.obtenerAplicaciones().filter {
             if (supervisar) {
                 it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
             } else {
@@ -147,7 +148,7 @@ fun AplicacionesScreen(
                 }
                 itemsIndexed(lista) { i, app ->
                     Aparecer(i) {
-                        TarjetaAplicacion(app, db = db, mostrarProgreso = supervisar, onClick = { onAbrir(app.id) })
+                        TarjetaAplicacion(app, repositorio = repositorio, mostrarProgreso = supervisar, onClick = { onAbrir(app.id) })
                     }
                 }
             }
@@ -158,11 +159,11 @@ fun AplicacionesScreen(
 @Composable
 fun DetalleAplicacionScreen(
     id: Int,
-    db: DatabaseHelper,
+    repositorio: PsicoEvaluaRepository,
     usuario: Usuario,
     onVolver: () -> Unit
 ) {
-    var app by remember(id) { mutableStateOf(db.obtenerAplicacion(id)) }
+    var app by remember(id) { mutableStateOf(repositorio.obtenerAplicacion(id)) }
     val actual = app
 
     if (actual == null) {
@@ -174,9 +175,11 @@ fun DetalleAplicacionScreen(
         return
     }
 
-    val inst = remember(actual.instrumentoId) { db.obtenerInstrumento(actual.instrumentoId) }
+    val inst = remember(actual.instrumentoId) { repositorio.obtenerInstrumento(actual.instrumentoId) }
     val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
-    val puntaje = remember(actual) { db.calcularPuntaje(actual) }
+    val puntaje = remember(actual, inst) {
+        inst?.let { calcularPuntajeEvaluacion(actual, it) }
+    }
 
     var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
     var mensajeGuardado by remember { mutableStateOf<String?>(null) }
@@ -254,7 +257,7 @@ fun DetalleAplicacionScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SeccionTitulo("Puntaje de prueba")
                         if (puntaje != null) {
-                            PuntajeAnimado(puntaje, DatosDemo.puntajeMaximo(inst))
+                            PuntajeAnimado(puntaje, puntajeMaximoEvaluacion(inst))
                         } else {
                             Text(
                                 "Este instrumento no contempla cálculo de puntaje.",
@@ -288,16 +291,16 @@ fun DetalleAplicacionScreen(
                             texto = "Guardar observación",
                             icono = Icons.Filled.Edit,
                             onClick = {
-                                db.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
-                                app = db.obtenerAplicacion(id)
+                                repositorio.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
+                                app = repositorio.obtenerAplicacion(id)
                                 mensajeGuardado = "Observación guardada en la base de datos."
                             }
                         )
                         if (actual.estado == EstadoAplicacion.FINALIZADA) {
                             OutlinedButton(
                                 onClick = {
-                                    db.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
-                                    app = db.obtenerAplicacion(id)
+                                    repositorio.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
+                                    app = repositorio.obtenerAplicacion(id)
                                     mensajeGuardado = "Aplicación marcada como revisada."
                                 },
                                 modifier = Modifier
@@ -345,13 +348,13 @@ private fun PuntajeAnimado(puntaje: Int, maximo: Int) {
 
 @Composable
 fun HistorialScreen(
-    db: DatabaseHelper,
+    repositorio: PsicoEvaluaRepository,
     onVolver: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val aplicaciones = remember { db.obtenerAplicaciones() }
-    val trazabilidad = remember { db.obtenerTrazabilidad() }
+    val aplicaciones = remember { repositorio.obtenerAplicaciones() }
+    val trazabilidad = remember { repositorio.obtenerTrazabilidad() }
 
     PantallaBase(titulo = "Historial", onVolver = onVolver) { pad ->
         Column(Modifier.padding(pad)) {
@@ -375,7 +378,7 @@ fun HistorialScreen(
                     ) {
                         itemsIndexed(aplicaciones) { i, app ->
                             Aparecer(i) {
-                                TarjetaAplicacion(app, db = db, mostrarProgreso = false, onClick = { onAbrir(app.id) })
+                                TarjetaAplicacion(app, repositorio = repositorio, mostrarProgreso = false, onClick = { onAbrir(app.id) })
                             }
                         }
                     }

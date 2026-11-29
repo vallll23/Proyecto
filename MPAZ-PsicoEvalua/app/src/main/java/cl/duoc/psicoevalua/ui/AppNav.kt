@@ -14,16 +14,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import cl.duoc.psicoevalua.data.DatabaseHelper
-import cl.duoc.psicoevalua.data.Rol
-import cl.duoc.psicoevalua.data.Usuario
+import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
+import cl.duoc.psicoevalua.domain.model.Rol
+import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
 
 object Rutas {
     const val SPLASH = "splash"
@@ -65,17 +65,19 @@ private fun RutaProtegida(
     alDenegar: () -> Unit,
     contenido: @Composable (Usuario) -> Unit
 ) {
-    if (usuario != null && usuario.rol == rolRequerido) {
-        contenido(usuario)
+    val autenticado = usuario
+    if (autenticado != null && autenticado.rol == rolRequerido) {
+        contenido(autenticado)
     } else {
-        LaunchedEffect(Unit) { alDenegar() }
+        LaunchedEffect(usuario?.id, rolRequerido) { alDenegar() }
     }
 }
 
 @Composable
 fun AppNav() {
     val contexto = LocalContext.current
-    val db = remember { DatabaseHelper(contexto.applicationContext) }
+    val repositorio = remember { LocalPsicoEvaluaRepository(contexto.applicationContext) }
+    val canjearCodigo = remember(repositorio) { CanjearCodigoEvaluacion(repositorio) }
     val nav = rememberNavController()
     var usuario by remember { mutableStateOf<Usuario?>(null) }
 
@@ -83,7 +85,9 @@ fun AppNav() {
     val rutaActual = entradaActual?.destination?.route
 
     val rutasConNavbar = listOf(Rutas.PSI_HOME, Rutas.CATALOGO, Rutas.HISTORIAL, Rutas.PERFIL)
-    val mostrarNavbar = rutaActual in rutasConNavbar
+    val mostrarNavbar = rutaActual in rutasConNavbar ||
+        (usuario?.rol == Rol.ESTUDIANTE && rutaActual == Rutas.EST_CODIGO) ||
+        (usuario?.rol == Rol.ESTUDIANTE && rutaActual == Rutas.PERFIL)
 
     fun irALogin() {
         usuario = null
@@ -94,10 +98,16 @@ fun AppNav() {
         bottomBar = {
             if (mostrarNavbar) {
                 BarraNavegacionInferior(
+                    rol = usuario?.rol,
                     rutaActual = rutaActual,
                     alSeleccionar = { rutaDestino ->
+                        val inicioAutenticado = if (usuario?.rol == Rol.ESTUDIANTE) {
+                            Rutas.EST_CODIGO
+                        } else {
+                            Rutas.PSI_HOME
+                        }
                         nav.navigate(rutaDestino) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            popUpTo(inicioAutenticado) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
                         }
@@ -130,7 +140,7 @@ fun AppNav() {
             }
             composable(Rutas.LOGIN) {
                 LoginScreen(
-                    db = db,
+                    repositorio = repositorio,
                     onExito = { u ->
                         usuario = u
                         val destino = if (u.rol == Rol.PSICOLOGO) Rutas.PSI_HOME else Rutas.EST_CODIGO
@@ -141,7 +151,7 @@ fun AppNav() {
             }
             composable(Rutas.REGISTRO) {
                 RegistroScreen(
-                    db = db,
+                    repositorio = repositorio,
                     onVolver = { nav.popBackStack() },
                     onRegistrado = { nav.popBackStack() }
                 )
@@ -151,7 +161,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) { u ->
                     PsiHomeScreen(
                         usuario = u,
-                        db = db,
+                        repositorio = repositorio,
                         onCatalogo = { nav.navigate(Rutas.CATALOGO) },
                         onNueva = { nav.navigate(Rutas.crear(0)) },
                         onSupervisar = { nav.navigate(Rutas.aplicaciones("supervisar")) },
@@ -165,7 +175,7 @@ fun AppNav() {
             composable(Rutas.CATALOGO) {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) {
                     CatalogoScreen(
-                        db = db,
+                        repositorio = repositorio,
                         onVolver = { nav.popBackStack() },
                         onAbrir = { nav.navigate(Rutas.instrumento(it)) },
                         onNuevo = { nav.navigate(Rutas.editarInstrumento(0)) }
@@ -180,7 +190,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) {
                     DetalleInstrumentoScreen(
                         id = id,
-                        db = db,
+                        repositorio = repositorio,
                         onVolver = { nav.popBackStack() },
                         onCrear = { nav.navigate(Rutas.crear(it)) },
                         onEditar = { nav.navigate(Rutas.editarInstrumento(it)) }
@@ -195,7 +205,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) { u ->
                     EditarInstrumentoScreen(
                         id = id,
-                        db = db,
+                        repositorio = repositorio,
                         usuario = u,
                         onVolver = { nav.popBackStack() }
                     )
@@ -209,7 +219,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) { u ->
                     CrearAplicacionScreen(
                         instrumentoInicial = instId,
-                        db = db,
+                        repositorio = repositorio,
                         usuario = u,
                         onVolver = { nav.popBackStack() },
                         onGenerarCodigo = { cod -> nav.navigate(Rutas.codigo(cod)) }
@@ -238,7 +248,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) {
                     AplicacionesScreen(
                         modo = modo,
-                        db = db,
+                        repositorio = repositorio,
                         onVolver = { nav.popBackStack() },
                         onAbrir = { nav.navigate(Rutas.aplicacion(it)) }
                     )
@@ -252,7 +262,7 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) { u ->
                     DetalleAplicacionScreen(
                         id = id,
-                        db = db,
+                        repositorio = repositorio,
                         usuario = u,
                         onVolver = { nav.popBackStack() }
                     )
@@ -261,7 +271,7 @@ fun AppNav() {
             composable(Rutas.HISTORIAL) {
                 RutaProtegida(usuario, Rol.PSICOLOGO, { irALogin() }) {
                     HistorialScreen(
-                        db = db,
+                        repositorio = repositorio,
                         onVolver = { nav.popBackStack() },
                         onAbrir = { nav.navigate(Rutas.aplicacion(it)) }
                     )
@@ -288,9 +298,11 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
                     EstCodigoScreen(
                         nombre = u.nombre,
-                        db = db,
+                        canjearCodigo = canjearCodigo,
+                        estudianteId = u.id,
                         onContinuar = { appId -> nav.navigate(Rutas.estInstrucciones(appId)) },
                         onPrivacidad = { nav.navigate(Rutas.PRIVACIDAD) },
+                        onPerfil = { nav.navigate(Rutas.PERFIL) },
                         onSalir = { irALogin() }
                     )
                 }
@@ -300,10 +312,11 @@ fun AppNav() {
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { entrada ->
                 val id = entrada.arguments?.getInt("id") ?: 1
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) {
+                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
                     EstInstruccionesScreen(
                         id = id,
-                        db = db,
+                        repositorio = repositorio,
+                        estudianteId = u.id,
                         onVolver = { nav.popBackStack() },
                         onComenzar = { nav.navigate(Rutas.estCuestionario(id)) }
                     )
@@ -317,8 +330,8 @@ fun AppNav() {
                 RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
                     EstCuestionarioScreen(
                         id = id,
-                        db = db,
-                        nombreEstudiante = u.nombre,
+                        repositorio = repositorio,
+                        estudianteId = u.id,
                         onFinalizar = {
                             nav.navigate(Rutas.EST_CONFIRMACION) {
                                 popUpTo(Rutas.EST_CODIGO) { inclusive = false }

@@ -1,52 +1,10 @@
 package cl.duoc.psicoevalua.data
 
-
-
-enum class EstadoInstrumento(val etiqueta: String) {
-    DISPONIBLE("Disponible"),
-    NO_DISPONIBLE("No disponible"),
-    PENDIENTE("Pendiente de autorización")
-}
-
-enum class EstadoAplicacion(val etiqueta: String) {
-    PENDIENTE("Pendiente"),
-    EN_DESARROLLO("En desarrollo"),
-    FINALIZADA("Finalizada"),
-    REVISADA("Revisada")
-}
-
-data class Instrumento(
-    val id: Int,
-    val nombre: String,
-    val tipo: String,
-    val descripcion: String,
-    val rangoEdad: String,
-    val tiempoMin: Int,
-    val estado: EstadoInstrumento,
-    val instrucciones: String,
-    val escala: List<String>,
-    val preguntas: List<String>,
-    val puntuable: Boolean
-)
-
-data class Aplicacion(
-    val id: Int,
-    val estudiante: String,
-    val curso: String,
-    val instrumentoId: Int,
-    val estado: EstadoAplicacion,
-    val progreso: Float,
-    val inicio: String,
-    val fin: String?,
-    val respuestas: List<Int>,
-    val observacion: String
-)
-
-data class RegistroTraza(
-    val fechaHora: String,
-    val usuario: String,
-    val accion: String
-)
+import cl.duoc.psicoevalua.domain.model.Aplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
+import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
+import cl.duoc.psicoevalua.domain.model.Instrumento
+import cl.duoc.psicoevalua.domain.model.RegistroTraza
 
 object DatosDemo {
 
@@ -200,12 +158,4 @@ object DatosDemo {
 
     fun aplicacion(id: Int): Aplicacion = aplicaciones.firstOrNull { it.id == id } ?: aplicaciones.first()
 
-    fun puntaje(app: Aplicacion): Int? {
-        val inst = instrumento(app.instrumentoId)
-        val terminada = app.estado == EstadoAplicacion.FINALIZADA || app.estado == EstadoAplicacion.REVISADA
-        if (!inst.puntuable || !terminada) return null
-        return app.respuestas.sumOf { it + 1 }
-    }
-
-    fun puntajeMaximo(inst: Instrumento): Int = inst.preguntas.size * inst.escala.size
 }

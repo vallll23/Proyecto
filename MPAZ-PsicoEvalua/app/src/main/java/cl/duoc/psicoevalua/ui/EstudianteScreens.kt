@@ -30,12 +30,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,21 +65,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.DatosDemo
-import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
-
+import cl.duoc.psicoevalua.data.DatabaseHelper
+import cl.duoc.psicoevalua.data.EstadoAplicacion
 
 @Composable
 fun EstCodigoScreen(
     nombre: String,
-    onContinuar: () -> Unit,
+    db: DatabaseHelper,
+    onContinuar: (Int) -> Unit,
     onPrivacidad: () -> Unit,
     onSalir: () -> Unit
 ) {
     var codigo by rememberSaveable { mutableStateOf("") }
-    var intento by remember { mutableStateOf(false) }
-    var dialogo by remember { mutableStateOf(false) }
-    val error = if (intento && codigo.isBlank()) "Ingresa el código que te entregó el psicólogo." else null
+    var errorCodigo by remember { mutableStateOf<String?>(null) }
 
     PantallaBase(
         titulo = "Ingreso del estudiante",
@@ -113,10 +112,13 @@ fun EstCodigoScreen(
             Aparecer(2) {
                 CampoTexto(
                     valor = codigo,
-                    alCambiar = { codigo = it.uppercase() },
+                    alCambiar = {
+                        codigo = it.uppercase()
+                        errorCodigo = null
+                    },
                     etiqueta = "Código de acceso",
                     icono = Icons.Filled.Key,
-                    error = error,
+                    error = errorCodigo,
                     teclado = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                 )
             }
@@ -125,8 +127,17 @@ fun EstCodigoScreen(
                     texto = "Ingresar",
                     icono = Icons.AutoMirrored.Filled.ArrowForward,
                     onClick = {
-                        intento = true
-                        if (codigo.isNotBlank()) dialogo = true
+                        if (codigo.isBlank()) {
+                            errorCodigo = "Ingresa el código que te entregó el psicólogo."
+                        } else {
+                            val app = db.buscarAplicacionPorCodigo(codigo)
+                            when {
+                                app == null -> errorCodigo = "El código ingresado no existe."
+                                app.estado != EstadoAplicacion.PENDIENTE && app.estado != EstadoAplicacion.EN_DESARROLLO ->
+                                    errorCodigo = "Este código ya fue utilizado."
+                                else -> onContinuar(app.id)
+                            }
+                        }
                     }
                 )
             }
@@ -135,23 +146,32 @@ fun EstCodigoScreen(
             }
         }
     }
-
-    DialogoFuturaActualizacion(
-        visible = dialogo,
-        detalle = "El código solo puede utilizarse una vez. Una vez que lo hayas ingresado, quedará invalidado y no podrá volver a utilizarse.",
-        onCerrar = { dialogo = false },
-        textoContinuar = "Continuar",
-        onContinuar = {
-            dialogo = false
-            onContinuar()
-        }
-    )
 }
 
-
 @Composable
-fun EstInstruccionesScreen(id: Int, onVolver: () -> Unit, onComenzar: () -> Unit) {
-    val inst = DatosDemo.instrumento(id)
+fun EstInstruccionesScreen(
+    id: Int,
+    db: DatabaseHelper,
+    onVolver: () -> Unit,
+    onComenzar: () -> Unit
+) {
+    val app = remember(id) { db.obtenerAplicacion(id) }
+    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
+
+    if (inst == null) {
+        PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(pad)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No se encontró el instrumento asociado a esta aplicación.")
+            }
+        }
+        return
+    }
 
     PantallaBase(titulo = "Instrucciones", onVolver = onVolver) { pad ->
         Column(
@@ -181,7 +201,7 @@ fun EstInstruccionesScreen(id: Int, onVolver: () -> Unit, onComenzar: () -> Unit
                         Text("Antes de comenzar", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(inst.instrucciones, fontSize = 18.sp, lineHeight = 26.sp)
                         Text(
-                            "Son ${inst.preguntas.size} preguntas. No Puedes volver a la pregunta anterior.",
+                            "Son ${inst.preguntas.size} preguntas. Responde con tranquilidad.",
                             fontSize = 16.sp
                         )
                     }
@@ -194,22 +214,30 @@ fun EstInstruccionesScreen(id: Int, onVolver: () -> Unit, onComenzar: () -> Unit
     }
 }
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit) {
-    val inst = DatosDemo.instrumento(id)
-    val total = inst.preguntas.size
-    var indice by rememberSaveable { mutableStateOf(0) }
-    val respuestas = remember(id) {
+fun EstCuestionarioScreen(
+    id: Int,
+    db: DatabaseHelper,
+    nombreEstudiante: String,
+    onFinalizar: () -> Unit,
+    onSalir: () -> Unit
+) {
+    val app = remember(id) { db.obtenerAplicacion(id) }
+    val inst = remember(app) { app?.let { db.obtenerInstrumento(it.instrumentoId) } }
+    val preguntas = inst?.preguntas ?: emptyList()
+    val escala = inst?.escala ?: emptyList()
+    val total = preguntas.size
+
+    var indice by rememberSaveable { mutableIntStateOf(0) }
+    val respuestas = remember(id, total) {
         mutableStateListOf<Int>().apply { repeat(total) { add(-1) } }
     }
-    var dialogoEnvio by remember { mutableStateOf(false) }
     var dialogoSalir by remember { mutableStateOf(false) }
 
     BackHandler { dialogoSalir = true }
 
-    if (total == 0) {
+    if (inst == null || total == 0) {
         PantallaBase(titulo = "Cuestionario", onVolver = onSalir) { pad ->
             Box(
                 modifier = Modifier
@@ -254,10 +282,10 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
                 transitionSpec = {
                     if (targetState > initialState) {
                         (slideInHorizontally(tween(320)) { it } + fadeIn(tween(320))) togetherWith
-                            (slideOutHorizontally(tween(320)) { -it } + fadeOut(tween(200)))
+                                (slideOutHorizontally(tween(320)) { -it } + fadeOut(tween(200)))
                     } else {
                         (slideInHorizontally(tween(320)) { -it } + fadeIn(tween(320))) togetherWith
-                            (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(200)))
+                                (slideOutHorizontally(tween(320)) { it } + fadeOut(tween(200)))
                     }
                 },
                 label = "pregunta"
@@ -267,13 +295,13 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        inst.preguntas[i],
+                        preguntas[i],
                         fontSize = 22.sp,
                         lineHeight = 30.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(4.dp))
-                    inst.escala.forEachIndexed { idx, texto ->
+                    escala.forEachIndexed { idx, texto ->
                         val seleccionado = respuestas[i] == idx
                         val fondo by animateColorAsState(
                             targetValue = if (seleccionado) MaterialTheme.colorScheme.primaryContainer else Color.White,
@@ -314,7 +342,7 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
                 ) { Text("Anterior", fontSize = 17.sp) }
 
                 if (indice < total - 1) {
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = { indice++ },
                         enabled = respuestas[indice] >= 0,
                         modifier = Modifier
@@ -323,8 +351,11 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
                         shape = RoundedCornerShape(14.dp)
                     ) { Text("Siguiente", fontSize = 17.sp) }
                 } else {
-                    androidx.compose.material3.Button(
-                        onClick = { dialogoEnvio = true },
+                    Button(
+                        onClick = {
+                            db.registrarRespuestasAlumno(id, respuestas.toList(), nombreEstudiante)
+                            onFinalizar()
+                        },
                         enabled = respuestas.all { it >= 0 },
                         modifier = Modifier
                             .weight(1f)
@@ -340,17 +371,6 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
         }
     }
 
-    DialogoFuturaActualizacion(
-        visible = dialogoEnvio,
-        detalle = "El envío de respuestas aún no se guarda en una base de datos. Continúa para ver la confirmación.",
-        onCerrar = { dialogoEnvio = false },
-        textoContinuar = "Enviar",
-        onContinuar = {
-            dialogoEnvio = false
-            onFinalizar()
-        }
-    )
-
     if (dialogoSalir) {
         AlertDialog(
             onDismissRequest = { dialogoSalir = false },
@@ -361,7 +381,6 @@ fun EstCuestionarioScreen(id: Int, onFinalizar: () -> Unit, onSalir: () -> Unit)
         )
     }
 }
-
 
 @Composable
 fun EstConfirmacionScreen(onSalir: () -> Unit) {

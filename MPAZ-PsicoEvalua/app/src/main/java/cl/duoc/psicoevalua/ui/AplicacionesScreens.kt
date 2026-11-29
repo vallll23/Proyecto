@@ -52,15 +52,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duoc.psicoevalua.data.Aplicacion
+import cl.duoc.psicoevalua.data.DatabaseHelper
 import cl.duoc.psicoevalua.data.DatosDemo
 import cl.duoc.psicoevalua.data.EstadoAplicacion
 import cl.duoc.psicoevalua.data.Usuario
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TarjetaAplicacion(app: Aplicacion, mostrarProgreso: Boolean, onClick: () -> Unit) {
-    val inst = DatosDemo.instrumento(app.instrumentoId)
+fun TarjetaAplicacion(
+    app: Aplicacion,
+    db: DatabaseHelper,
+    mostrarProgreso: Boolean,
+    onClick: () -> Unit
+) {
+    val inst = remember(app.instrumentoId) { db.obtenerInstrumento(app.instrumentoId) }
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -78,7 +83,11 @@ fun TarjetaAplicacion(app: Aplicacion, mostrarProgreso: Boolean, onClick: () -> 
                 Spacer(Modifier.size(8.dp))
                 ChipEstado(app.estado.etiqueta, colorEstado(app.estado))
             }
-            Text(inst.nombre, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            Text(
+                inst?.nombre ?: "Instrumento #${app.instrumentoId}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
             if (mostrarProgreso) {
                 ProgresoAnimado(app.progreso)
                 Text(
@@ -96,15 +105,21 @@ fun TarjetaAplicacion(app: Aplicacion, mostrarProgreso: Boolean, onClick: () -> 
     }
 }
 
-
 @Composable
-fun AplicacionesScreen(modo: String, onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
+fun AplicacionesScreen(
+    modo: String,
+    db: DatabaseHelper,
+    onVolver: () -> Unit,
+    onAbrir: (Int) -> Unit
+) {
     val supervisar = modo == "supervisar"
-    val lista = DatosDemo.aplicaciones.filter {
-        if (supervisar) {
-            it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
-        } else {
-            it.estado == EstadoAplicacion.FINALIZADA || it.estado == EstadoAplicacion.REVISADA
+    val lista = remember(modo) {
+        db.obtenerAplicaciones().filter {
+            if (supervisar) {
+                it.estado == EstadoAplicacion.PENDIENTE || it.estado == EstadoAplicacion.EN_DESARROLLO
+            } else {
+                it.estado == EstadoAplicacion.FINALIZADA || it.estado == EstadoAplicacion.REVISADA
+            }
         }
     }
 
@@ -132,7 +147,7 @@ fun AplicacionesScreen(modo: String, onVolver: () -> Unit, onAbrir: (Int) -> Uni
                 }
                 itemsIndexed(lista) { i, app ->
                     Aparecer(i) {
-                        TarjetaAplicacion(app, mostrarProgreso = supervisar, onClick = { onAbrir(app.id) })
+                        TarjetaAplicacion(app, db = db, mostrarProgreso = supervisar, onClick = { onAbrir(app.id) })
                     }
                 }
             }
@@ -140,19 +155,33 @@ fun AplicacionesScreen(modo: String, onVolver: () -> Unit, onAbrir: (Int) -> Uni
     }
 }
 
-
 @Composable
-fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
-    val app = DatosDemo.aplicacion(id)
-    val inst = DatosDemo.instrumento(app.instrumentoId)
-    val terminada = app.estado == EstadoAplicacion.FINALIZADA || app.estado == EstadoAplicacion.REVISADA
-    val puntaje = DatosDemo.puntaje(app)
+fun DetalleAplicacionScreen(
+    id: Int,
+    db: DatabaseHelper,
+    usuario: Usuario,
+    onVolver: () -> Unit
+) {
+    var app by remember(id) { mutableStateOf(db.obtenerAplicacion(id)) }
+    val actual = app
 
-    var observacion by rememberSaveable { mutableStateOf(app.observacion) }
-    var dialogo by remember { mutableStateOf(false) }
-    var detalleDialogo by remember { mutableStateOf("") }
+    if (actual == null) {
+        PantallaBase(titulo = "Aplicación #$id", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Aplicación no encontrada.")
+            }
+        }
+        return
+    }
 
-    PantallaBase(titulo = "Aplicación #${app.id}", onVolver = onVolver) { pad ->
+    val inst = remember(actual.instrumentoId) { db.obtenerInstrumento(actual.instrumentoId) }
+    val terminada = actual.estado == EstadoAplicacion.FINALIZADA || actual.estado == EstadoAplicacion.REVISADA
+    val puntaje = remember(actual) { db.calcularPuntaje(actual) }
+
+    var observacion by rememberSaveable { mutableStateOf(actual.observacion) }
+    var mensajeGuardado by remember { mutableStateOf<String?>(null) }
+
+    PantallaBase(titulo = "Aplicación #${actual.id}", onVolver = onVolver) { pad ->
         Column(
             modifier = Modifier
                 .padding(pad)
@@ -173,14 +202,14 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Datos de la aplicación", fontWeight = FontWeight.Bold)
-                            ChipEstado(app.estado.etiqueta, colorEstado(app.estado))
+                            ChipEstado(actual.estado.etiqueta, colorEstado(actual.estado))
                         }
                         Spacer(Modifier.height(8.dp))
-                        InfoFila("Estudiante", app.estudiante)
-                        InfoFila("Curso", app.curso)
-                        InfoFila("Instrumento", inst.nombre)
-                        InfoFila("Inicio", app.inicio)
-                        InfoFila("Finalización", app.fin ?: "—")
+                        InfoFila("Estudiante", actual.estudiante)
+                        InfoFila("Curso", actual.curso)
+                        InfoFila("Instrumento", inst?.nombre ?: "—")
+                        InfoFila("Inicio", actual.inicio)
+                        InfoFila("Finalización", actual.fin ?: "—")
                         InfoFila("Responsable", usuario.correo)
                     }
                 }
@@ -188,7 +217,7 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
 
             Aparecer(1) { SeccionTitulo("Respuestas") }
 
-            if (terminada) {
+            if (terminada && inst != null) {
                 inst.preguntas.forEachIndexed { i, pregunta ->
                     Aparecer(2 + i) {
                         Card(
@@ -198,7 +227,7 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${i + 1}. $pregunta", style = MaterialTheme.typography.bodyMedium)
-                                val r = app.respuestas.getOrNull(i)
+                                val r = actual.respuestas.getOrNull(i)
                                 val textoRespuesta = r?.let { inst.escala.getOrNull(it) } ?: "—"
                                 Text(
                                     "Respuesta: $textoRespuesta",
@@ -220,7 +249,7 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
                 }
             }
 
-            if (terminada) {
+            if (terminada && inst != null) {
                 Aparecer(10) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SeccionTitulo("Puntaje de prueba")
@@ -240,23 +269,36 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
                         SeccionTitulo("Observación profesional")
                         CampoTexto(
                             valor = observacion,
-                            alCambiar = { observacion = it },
+                            alCambiar = {
+                                observacion = it
+                                mensajeGuardado = null
+                            },
                             etiqueta = "Observación",
                             lineasMin = 3
                         )
+                        if (mensajeGuardado != null) {
+                            Text(
+                                mensajeGuardado!!,
+                                color = Color(0xFF2E9E6B),
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         BotonPrincipal(
                             texto = "Guardar observación",
                             icono = Icons.Filled.Edit,
                             onClick = {
-                                detalleDialogo = "La observación aún no se guarda en una base de datos."
-                                dialogo = true
+                                db.guardarObservacion(id, observacion, marcarRevisada = false, usuario.correo)
+                                app = db.obtenerAplicacion(id)
+                                mensajeGuardado = "Observación guardada en la base de datos."
                             }
                         )
-                        if (app.estado == EstadoAplicacion.FINALIZADA) {
+                        if (actual.estado == EstadoAplicacion.FINALIZADA) {
                             OutlinedButton(
                                 onClick = {
-                                    detalleDialogo = "El cambio de estado a \"Revisada\" aún no se guarda en una base de datos."
-                                    dialogo = true
+                                    db.guardarObservacion(id, observacion, marcarRevisada = true, usuario.correo)
+                                    app = db.obtenerAplicacion(id)
+                                    mensajeGuardado = "Aplicación marcada como revisada."
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -273,12 +315,6 @@ fun DetalleAplicacionScreen(id: Int, usuario: Usuario, onVolver: () -> Unit) {
             }
         }
     }
-
-    DialogoFuturaActualizacion(
-        visible = dialogo,
-        detalle = detalleDialogo,
-        onCerrar = { dialogo = false }
-    )
 }
 
 @Composable
@@ -307,10 +343,15 @@ private fun PuntajeAnimado(puntaje: Int, maximo: Int) {
     }
 }
 
-
 @Composable
-fun HistorialScreen(onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(0) }
+fun HistorialScreen(
+    db: DatabaseHelper,
+    onVolver: () -> Unit,
+    onAbrir: (Int) -> Unit
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val aplicaciones = remember { db.obtenerAplicaciones() }
+    val trazabilidad = remember { db.obtenerTrazabilidad() }
 
     PantallaBase(titulo = "Historial", onVolver = onVolver) { pad ->
         Column(Modifier.padding(pad)) {
@@ -332,9 +373,9 @@ fun HistorialScreen(onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        itemsIndexed(DatosDemo.aplicaciones) { i, app ->
+                        itemsIndexed(aplicaciones) { i, app ->
                             Aparecer(i) {
-                                TarjetaAplicacion(app, mostrarProgreso = false, onClick = { onAbrir(app.id) })
+                                TarjetaAplicacion(app, db = db, mostrarProgreso = false, onClick = { onAbrir(app.id) })
                             }
                         }
                     }
@@ -350,7 +391,7 @@ fun HistorialScreen(onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                             )
                         }
-                        itemsIndexed(DatosDemo.trazabilidad) { i, reg ->
+                        itemsIndexed(trazabilidad) { i, reg ->
                             Aparecer(i) {
                                 Row(verticalAlignment = Alignment.Top) {
                                     Box(

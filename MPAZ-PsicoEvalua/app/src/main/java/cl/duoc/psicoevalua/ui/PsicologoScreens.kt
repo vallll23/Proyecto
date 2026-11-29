@@ -11,40 +11,47 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,19 +68,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duoc.psicoevalua.data.DatosDemo
+import cl.duoc.psicoevalua.data.DatabaseHelper
 import cl.duoc.psicoevalua.data.EstadoAplicacion
 import cl.duoc.psicoevalua.data.EstadoInstrumento
+import cl.duoc.psicoevalua.data.Instrumento
 import cl.duoc.psicoevalua.data.Usuario
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
-
 
 @Composable
 fun PsiHomeScreen(
     usuario: Usuario,
+    db: DatabaseHelper,
     onCatalogo: () -> Unit,
     onNueva: () -> Unit,
     onSupervisar: () -> Unit,
@@ -82,7 +91,7 @@ fun PsiHomeScreen(
     onPrivacidad: () -> Unit,
     onPerfil: () -> Unit
 ) {
-    val apps = DatosDemo.aplicaciones
+    val apps = remember { db.obtenerAplicaciones() }
     val pendientes = apps.count { it.estado == EstadoAplicacion.PENDIENTE }
     val enDesarrollo = apps.count { it.estado == EstadoAplicacion.EN_DESARROLLO }
     val finalizadas = apps.count {
@@ -183,53 +192,73 @@ private fun TarjetaContador(valor: Int, etiqueta: String, color: Color, modifier
     }
 }
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CatalogoScreen(onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
-    PantallaBase(titulo = "Catálogo de instrumentos", onVolver = onVolver) { pad ->
-        LazyColumn(
-            modifier = Modifier.padding(pad),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Text(
-                    "Solo se listan instrumentos propios, públicos, simulados o con autorización.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
+fun CatalogoScreen(
+    db: DatabaseHelper,
+    onVolver: () -> Unit,
+    onAbrir: (Int) -> Unit,
+    onNuevo: () -> Unit
+) {
+    val instrumentos = remember { db.obtenerInstrumentos() }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onNuevo,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Crear material")
             }
-            itemsIndexed(DatosDemo.instrumentos) { i, inst ->
-                Aparecer(i) {
-                    Card(
-                        onClick = { onAbrir(inst.id) },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(2.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
+        }
+    ) { innerPad ->
+        PantallaBase(titulo = "Catálogo de instrumentos", onVolver = onVolver) { pad ->
+            LazyColumn(
+                modifier = Modifier
+                    .padding(pad)
+                    .padding(bottom = innerPad.calculateBottomPadding()),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Text(
+                        "Solo se listan instrumentos propios, públicos, simulados o con autorización.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                }
+                itemsIndexed(instrumentos) { i, inst ->
+                    Aparecer(i) {
+                        Card(
+                            onClick = { onAbrir(inst.id) },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(2.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        inst.nombre,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.size(8.dp))
+                                    ChipEstado(inst.estado.etiqueta, colorInstrumento(inst.estado))
+                                }
+                                Text(inst.tipo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    inst.nombre,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f)
+                                    "${inst.rangoEdad} · ${inst.tiempoMin} min",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
-                                Spacer(Modifier.size(8.dp))
-                                ChipEstado(inst.estado.etiqueta, colorInstrumento(inst.estado))
                             }
-                            Text(inst.tipo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            Text(
-                                "${inst.rangoEdad} · ${inst.tiempoMin} min",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                            )
                         }
                     }
                 }
@@ -238,11 +267,26 @@ fun CatalogoScreen(onVolver: () -> Unit, onAbrir: (Int) -> Unit) {
     }
 }
 
-
 @Composable
-fun DetalleInstrumentoScreen(id: Int, onVolver: () -> Unit, onCrear: (Int) -> Unit) {
-    val inst = DatosDemo.instrumento(id)
+fun DetalleInstrumentoScreen(
+    id: Int,
+    db: DatabaseHelper,
+    onVolver: () -> Unit,
+    onCrear: (Int) -> Unit,
+    onEditar: (Int) -> Unit
+) {
+    val inst = remember(id) { db.obtenerInstrumento(id) }
     var verPreguntas by remember { mutableStateOf(false) }
+
+    if (inst == null) {
+        PantallaBase(titulo = "Detalle del instrumento", onVolver = onVolver) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                Text("Instrumento no encontrado.")
+            }
+        }
+        return
+    }
+
     val disponible = inst.estado == EstadoInstrumento.DISPONIBLE
 
     PantallaBase(titulo = "Detalle del instrumento", onVolver = onVolver) { pad ->
@@ -305,22 +349,35 @@ fun DetalleInstrumentoScreen(id: Int, onVolver: () -> Unit, onCrear: (Int) -> Un
                 }
             }
             Aparecer(4) {
-                if (disponible) {
-                    BotonPrincipal(
-                        texto = "Crear aplicación con este instrumento",
-                        onClick = { onCrear(inst.id) },
-                        icono = Icons.Filled.AddCircle
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFB7791F).copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            "Este instrumento no puede aplicarse todavía: requiere autorización institucional y licencia de uso, reproducción, digitalización y puntuación.",
-                            modifier = Modifier.padding(14.dp),
-                            style = MaterialTheme.typography.bodyMedium
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (disponible) {
+                        BotonPrincipal(
+                            texto = "Crear aplicación con este instrumento",
+                            onClick = { onCrear(inst.id) },
+                            icono = Icons.Filled.AddCircle
                         )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFB7791F).copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                "Este instrumento no puede aplicarse todavía: requiere autorización institucional y licencia de uso, reproducción, digitalización y puntuación.",
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onEditar(inst.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null)
+                        Spacer(Modifier.size(8.dp))
+                        Text("Modificar material")
                     }
                 }
             }
@@ -328,22 +385,161 @@ fun DetalleInstrumentoScreen(id: Int, onVolver: () -> Unit, onCrear: (Int) -> Un
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditarInstrumentoScreen(
+    id: Int,
+    db: DatabaseHelper,
+    usuario: Usuario,
+    onVolver: () -> Unit
+) {
+    val existente = remember(id) { if (id != 0) db.obtenerInstrumento(id) else null }
+
+    var nombre by rememberSaveable { mutableStateOf(existente?.nombre ?: "") }
+    var tipo by rememberSaveable { mutableStateOf(existente?.tipo ?: "Cuestionario educativo (propio)") }
+    var descripcion by rememberSaveable { mutableStateOf(existente?.descripcion ?: "") }
+    var rangoEdad by rememberSaveable { mutableStateOf(existente?.rangoEdad ?: "5.º a 8.º básico") }
+    var tiempoMin by rememberSaveable { mutableStateOf((existente?.tiempoMin ?: 10).toString()) }
+    var instrucciones by rememberSaveable { mutableStateOf(existente?.instrucciones ?: "") }
+    var escalaTexto by rememberSaveable {
+        mutableStateOf(existente?.escala?.joinToString(", ") ?: "Nunca, A veces, Casi siempre, Siempre")
+    }
+    var preguntasTexto by rememberSaveable {
+        mutableStateOf(existente?.preguntas?.joinToString("\n") ?: "")
+    }
+    var estadoSel by rememberSaveable { mutableStateOf(existente?.estado ?: EstadoInstrumento.DISPONIBLE) }
+    var puntuable by rememberSaveable { mutableStateOf(existente?.puntuable ?: true) }
+    var expandidoEstado by remember { mutableStateOf(false) }
+    var intento by remember { mutableStateOf(false) }
+
+    val errNombre = if (intento && nombre.isBlank()) "Ingresa el nombre del material." else null
+    val errPreguntas = if (intento && estadoSel == EstadoInstrumento.DISPONIBLE && preguntasTexto.isBlank()) {
+        "Agrega al menos una pregunta (una por línea)."
+    } else null
+
+    PantallaBase(
+        titulo = if (id == 0) "Nuevo material" else "Modificar material",
+        onVolver = onVolver
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .padding(pad)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CampoTexto(nombre, { nombre = it }, "Nombre del instrumento", error = errNombre)
+            CampoTexto(tipo, { tipo = it }, "Tipo de instrumento")
+            CampoTexto(descripcion, { descripcion = it }, "Descripción", lineasMin = 2)
+            CampoTexto(rangoEdad, { rangoEdad = it }, "Rango de edad")
+            CampoTexto(
+                valor = tiempoMin,
+                alCambiar = { tiempoMin = it.filter { c -> c.isDigit() } },
+                etiqueta = "Tiempo estimado (minutos)",
+                teclado = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            ExposedDropdownMenuBox(
+                expanded = expandidoEstado,
+                onExpandedChange = { expandidoEstado = it }
+            ) {
+                OutlinedTextField(
+                    value = estadoSel.etiqueta,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Estado") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandidoEstado) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .menuAnchor()
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = expandidoEstado,
+                    onDismissRequest = { expandidoEstado = false }
+                ) {
+                    EstadoInstrumento.entries.forEach { est ->
+                        DropdownMenuItem(
+                            text = { Text(est.etiqueta) },
+                            onClick = {
+                                estadoSel = est
+                                expandidoEstado = false
+                            }
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Calcular puntaje automáticamente", style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = puntuable, onCheckedChange = { puntuable = it })
+            }
+            CampoTexto(instrucciones, { instrucciones = it }, "Instrucciones para el estudiante", lineasMin = 2)
+            CampoTexto(
+                escalaTexto,
+                { escalaTexto = it },
+                "Opciones de respuesta (separadas por coma)",
+                lineasMin = 2
+            )
+            CampoTexto(
+                preguntasTexto,
+                { preguntasTexto = it },
+                "Preguntas (una por cada línea)",
+                error = errPreguntas,
+                lineasMin = 4
+            )
+            BotonPrincipal(
+                texto = if (id == 0) "Guardar material" else "Guardar cambios",
+                icono = Icons.Filled.Save,
+                onClick = {
+                    intento = true
+                    val listaEscala = escalaTexto.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    val listaPreguntas = preguntasTexto.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    val validoPreguntas = estadoSel != EstadoInstrumento.DISPONIBLE || listaPreguntas.isNotEmpty()
+
+                    if (nombre.isNotBlank() && validoPreguntas) {
+                        val nuevoInst = Instrumento(
+                            id = id,
+                            nombre = nombre,
+                            tipo = tipo.ifBlank { "Cuestionario educativo" },
+                            descripcion = descripcion.ifBlank { "Material creado por el psicólogo." },
+                            rangoEdad = rangoEdad.ifBlank { "General" },
+                            tiempoMin = tiempoMin.toIntOrNull() ?: 10,
+                            estado = estadoSel,
+                            instrucciones = instrucciones.ifBlank { "Responde cada pregunta según corresponda." },
+                            escala = listaEscala.ifEmpty { listOf("No", "Sí") },
+                            preguntas = listaPreguntas,
+                            puntuable = puntuable
+                        )
+                        db.guardarInstrumento(nuevoInst, usuario.correo)
+                        onVolver()
+                    }
+                }
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CrearAplicacionScreen(
     instrumentoInicial: Int,
+    db: DatabaseHelper,
+    usuario: Usuario,
     onVolver: () -> Unit,
-    onGenerarCodigo: () -> Unit
+    onGenerarCodigo: (String) -> Unit
 ) {
     var estudiante by rememberSaveable { mutableStateOf("") }
     var curso by rememberSaveable { mutableStateOf("") }
-    var seleccionado by rememberSaveable { mutableStateOf(instrumentoInicial) }
+    var seleccionado by rememberSaveable { mutableIntStateOf(instrumentoInicial) }
     var expandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
-    var dialogo by remember { mutableStateOf(false) }
 
-    val disponibles = DatosDemo.instrumentos.filter { it.estado == EstadoInstrumento.DISPONIBLE }
+    val disponibles = remember {
+        db.obtenerInstrumentos().filter { it.estado == EstadoInstrumento.DISPONIBLE }
+    }
     val instrumentoSel = disponibles.firstOrNull { it.id == seleccionado }
 
     val errEst = if (intento && estudiante.isBlank()) "Ingresa un identificador (ej. EST-006)." else null
@@ -423,30 +619,28 @@ fun CrearAplicacionScreen(
                     onClick = {
                         intento = true
                         if (estudiante.isNotBlank() && curso.isNotBlank() && instrumentoSel != null) {
-                            dialogo = true
+                            val (_, codigoGenerado) = db.crearAplicacion(
+                                estudiante = estudiante,
+                                curso = curso,
+                                instrumentoId = instrumentoSel.id,
+                                correoPsicologo = usuario.correo
+                            )
+                            onGenerarCodigo(codigoGenerado)
                         }
                     }
                 )
             }
         }
     }
-
-    DialogoFuturaActualizacion(
-        visible = dialogo,
-        detalle = "El codigo es temporal asi que anotalo.",
-        onCerrar = { dialogo = false },
-        textoContinuar = "Ver código",
-        onContinuar = {
-            dialogo = false
-            onGenerarCodigo()
-        }
-    )
 }
 
-
 @Composable
-fun CodigoTemporalScreen(onVolver: () -> Unit, onSupervisar: () -> Unit, onPanel: () -> Unit) {
-    val codigo = remember { "MPAZ-${(1000..9999).random()}" }
+fun CodigoTemporalScreen(
+    codigo: String,
+    onVolver: () -> Unit,
+    onSupervisar: () -> Unit,
+    onPanel: () -> Unit
+) {
     val transicion = rememberInfiniteTransition(label = "pulso")
     val pulso by transicion.animateFloat(
         initialValue = 1f,
@@ -485,7 +679,7 @@ fun CodigoTemporalScreen(onVolver: () -> Unit, onSupervisar: () -> Unit, onPanel
             }
             Aparecer(2) {
                 Text(
-                    "Código de demostración · válido 30 minutos",
+                    "Código único activo · válido para una sola aplicación",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                 )

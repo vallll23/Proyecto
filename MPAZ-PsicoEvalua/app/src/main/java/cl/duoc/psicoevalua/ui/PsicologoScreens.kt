@@ -79,6 +79,8 @@ import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 
+private val cursosBasicos = (1..8).map { "$it.º básico" }
+
 @Composable
 fun PsiHomeScreen(
     usuario: Usuario,
@@ -535,6 +537,7 @@ fun CrearAplicacionScreen(
     var curso by rememberSaveable { mutableStateOf("") }
     var seleccionado by rememberSaveable { mutableIntStateOf(instrumentoInicial) }
     var expandido by remember { mutableStateOf(false) }
+    var cursoExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
 
     val estudiantes = remember { repositorio.obtenerEstudiantes() }
@@ -600,7 +603,38 @@ fun CrearAplicacionScreen(
                 }
             }
             Aparecer(2) {
-                CampoTexto(curso, { curso = it }, "Curso", error = errCurso)
+                ExposedDropdownMenuBox(
+                    expanded = cursoExpandido,
+                    onExpandedChange = { cursoExpandido = it }
+                ) {
+                    OutlinedTextField(
+                        value = curso,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Curso") },
+                        isError = errCurso != null,
+                        supportingText = if (errCurso != null) ({ Text(errCurso) }) else null,
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = cursoExpandido)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = cursoExpandido,
+                        onDismissRequest = { cursoExpandido = false }
+                    ) {
+                        cursosBasicos.forEach { cursoDisponible ->
+                            DropdownMenuItem(
+                                text = { Text(cursoDisponible) },
+                                onClick = {
+                                    curso = cursoDisponible
+                                    cursoExpandido = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
             Aparecer(3) {
                 ExposedDropdownMenuBox(expanded = expandido, onExpandedChange = { expandido = it }) {

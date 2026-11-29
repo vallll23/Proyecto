@@ -1,0 +1,43 @@
+unit: application-review
+side_effects:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:160"
+    effect: "Reads completed answers and calculates score from the associated instrument when available."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:294"
+    effect: "Saves psychologist observation and trace; can mark a finalized assignment reviewed."
+    must_preserve: true
+branches:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:116"
+    condition: "Monitoring mode selected."
+    behavior: "List only PENDIENTE and EN_DESARROLLO applications and show progress."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:116"
+    condition: "Review mode selected."
+    behavior: "List FINALIZADA and REVISADA applications."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/domain/usecase/CalcularPuntajeEvaluacion.kt:6"
+    condition: "Instrument is score-enabled, application is complete/reviewed, and answers exist."
+    behavior: "Return the sum of each answer index plus one; otherwise return null."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:302"
+    condition: "Psychologist marks a finalized application reviewed."
+    behavior: "Persist observation and transition state to REVISADA."
+    must_preserve: true
+error_paths:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:176"
+    trigger: "Application ID does not resolve."
+    outcome: "Show application-not-found screen."
+    contract: "Local lookup returns null."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:294"
+    trigger: "Observation write fails."
+    outcome: "Current UI has no explicit failure branch; success message is assigned after repository call."
+    contract: "Future remote implementation must display success only after server confirmation and surface errors."
+    must_preserve: true
+concurrency:
+  model: synchronous
+  tx_boundary:
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:377"
+    scope: "Observation and optional review-state update occur in one row update; audit trace is written separately."
+    isolation: "SQLite default."
+    must_preserve: true

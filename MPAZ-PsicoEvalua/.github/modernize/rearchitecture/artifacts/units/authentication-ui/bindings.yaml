@@ -1,0 +1,15 @@
+unit: authentication-ui
+bindings:
+  - type: annotation
+    name: "@Composable"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AuthScreens.kt:129"
+    target: "LoginScreen"
+    must_appear_in_target: true
+    notes: "Login and registration are separate navigation destinations; only registration creates student-role accounts."
+  - type: route-declaration
+    name: "Rutas.LOGIN and Rutas.REGISTRO"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:29"
+    target: "AppNav"
+    must_appear_in_target: true
+    notes: "Login success callback determines role home; registration returns to login."
+runtime_config: []

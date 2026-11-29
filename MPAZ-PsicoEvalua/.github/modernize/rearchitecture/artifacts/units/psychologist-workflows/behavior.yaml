@@ -1,0 +1,47 @@
+unit: psychologist-workflows
+side_effects:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:221"
+    effect: "Creates or updates instrument metadata/questions/options and writes an audit trace."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:266"
+    effect: "Creates a student-owned assignment, generates a unique code, and records an audit trace."
+    must_preserve: true
+branches:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:420"
+    condition: "A material is marked available."
+    behavior: "Require a non-empty name and at least one question before saving."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:529"
+    condition: "Assignment form is submitted."
+    behavior: "Require a registered student, one of grades 1.º–8.º básico, and an available instrument."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:271"
+    condition: "Selected student ID does not resolve to a student role."
+    behavior: "Reject assignment creation."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:276"
+    condition: "Selected material is not available."
+    behavior: "Reject assignment creation."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:529"
+    condition: "Assignment creation succeeds."
+    behavior: "Show generated one-time code and expose progress monitoring."
+    must_preserve: true
+error_paths:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:275"
+    trigger: "Student or material is invalid/unavailable."
+    outcome: "Local require failure; UI currently has no dedicated result-state mapping for a repository exception."
+    contract: "No HTTP contract currently exists; backend should return validation/authorization/conflict errors."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:284"
+    trigger: "SQLite insert fails."
+    outcome: "Throw check failure; do not return a generated code."
+    contract: "Future API must not return success/code until persistence succeeds."
+    must_preserve: true
+concurrency:
+  model: synchronous
+  tx_boundary:
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:266"
+    scope: "No explicit SQLite transaction spans code uniqueness check, assignment insert, and trace insert."
+    isolation: "SQLite default; concurrent uniqueness is ultimately protected by the unique code constraint."
+    must_preserve: false

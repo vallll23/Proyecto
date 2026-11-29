@@ -1,0 +1,21 @@
+unit: android-entry
+bindings:
+  - type: xml-config
+    name: "MAIN/LAUNCHER intent filter"
+    source_loc: "app/src/main/AndroidManifest.xml:7"
+    target: "cl.duoc.psicoevalua.MainActivity"
+    must_appear_in_target: true
+    notes: "Android activity is the only declared app entry point."
+  - type: annotation
+    name: "@Composable"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:77"
+    target: "AppNav"
+    must_appear_in_target: true
+    notes: "Compose NavHost defines in-app route transitions and role checks."
+runtime_config:
+  - key: "psicoevaluaApiBaseUrl"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/remote/RetrofitProvider.kt:7"
+    source: code
+    default_value: "empty string; RetrofitProvider.check fails if used"
+    must_appear_in_target: true
+    notes: "Gradle property is written to BuildConfig; no network permission or concrete API call exists yet."

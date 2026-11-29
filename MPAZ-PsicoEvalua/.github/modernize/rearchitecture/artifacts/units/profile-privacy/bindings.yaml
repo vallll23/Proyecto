@@ -1,0 +1,15 @@
+unit: profile-privacy
+bindings:
+  - type: route-declaration
+    name: "PERFIL route requires a non-null in-memory user; PRIVACIDAD is informational."
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:281"
+    target: "PerfilScreen and PrivacidadScreen"
+    must_appear_in_target: true
+    notes: "Profile is read-only and scoped to the current account; privacy content has no data operations."
+  - type: annotation
+    name: "@Composable"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/GeneralScreens.kt:111"
+    target: "PerfilScreen"
+    must_appear_in_target: true
+    notes: "Logout confirmation is part of the current observable behavior."
+runtime_config: []

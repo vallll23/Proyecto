@@ -1,0 +1,15 @@
+unit: psychologist-workflows
+commit: false
+candidate_splits:
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:199-528"
+    drivers: [concern_split]
+    rationale: "Catalog and instrument editing manage reusable material definitions, while assignment creation and code issuance manage student-specific evaluation lifecycle."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt"
+      lines: [199, 528]
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:529-770"
+    drivers: [concern_split]
+    rationale: "Assignment creation and temporary-code display form a lifecycle flow distinct from the reusable material catalog, despite sharing the current screen module."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt"
+      lines: [529, 770]

@@ -1,0 +1,15 @@
+unit: application-review
+bindings:
+  - type: route-declaration
+    name: "Psychologist-only application list/detail/history routes"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:243"
+    target: "AplicacionesScreen, DetalleAplicacionScreen, HistorialScreen"
+    must_appear_in_target: true
+    notes: "Backend must enforce psychologist authorization and assignment ownership; UI guards alone are insufficient."
+  - type: annotation
+    name: "@Composable"
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:350"
+    target: "HistorialScreen"
+    must_appear_in_target: true
+    notes: "Two tabs expose assignment history and audit trace."
+runtime_config: []

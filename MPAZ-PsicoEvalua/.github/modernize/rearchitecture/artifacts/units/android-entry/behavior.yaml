@@ -1,0 +1,34 @@
+unit: android-entry
+side_effects:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/MainActivity.kt:9"
+    effect: "Installs the Compose theme and starts AppNav from the exported Android launcher activity."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:77"
+    effect: "Creates a LocalPsicoEvaluaRepository and keeps the authenticated Usuario in Compose memory."
+    must_preserve: true
+branches:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:141"
+    condition: "Login succeeds with a psychologist role."
+    behavior: "Navigate to PSI_HOME and remove LOGIN from the back stack."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:144"
+    condition: "Login succeeds with a student role."
+    behavior: "Navigate to EST_CODIGO and remove LOGIN from the back stack."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:62"
+    condition: "A protected route has no authenticated user or the user's role differs from the required role."
+    behavior: "Call irALogin; clear in-memory user and reset private navigation history."
+    must_preserve: true
+error_paths:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:77"
+    trigger: "Android process is recreated."
+    outcome: "The in-memory Usuario is not restored; the user must authenticate again."
+    contract: "Current behavior; no persistent session or JWT storage exists."
+    must_preserve: true
+concurrency:
+  model: coroutine
+  tx_boundary:
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:77"
+    scope: "No persistence transaction is owned by the navigation shell."
+    isolation: "Not applicable."
+    must_preserve: false

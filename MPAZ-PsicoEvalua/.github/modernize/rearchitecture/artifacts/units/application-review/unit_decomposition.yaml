@@ -1,0 +1,15 @@
+unit: application-review
+commit: false
+candidate_splits:
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:110-159"
+    drivers: [concern_split]
+    rationale: "Live monitoring filters pending/in-progress records, whereas review lists completed records and enables answer/result workflows."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt"
+      lines: [110, 159]
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:350-423"
+    drivers: [concern_split]
+    rationale: "Audit/history navigation reads trace entries and all applications separately from the active response review workflow."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt"
+      lines: [350, 423]

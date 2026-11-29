@@ -1,0 +1,47 @@
+unit: student-evaluation
+side_effects:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/domain/usecase/CanjearCodigoEvaluacion.kt:10"
+    effect: "Looks up code, checks owner/state/material availability, and conditionally transitions the assignment to EN_DESARROLLO."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:353"
+    effect: "Persists ordered response indices, completion time, FINALIZADA state, 100% progress, and a trace."
+    must_preserve: true
+branches:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/domain/usecase/CanjearCodigoEvaluacion.kt:12"
+    condition: "Code does not exist, belongs to another student, is already used, or instrument is unavailable."
+    behavior: "Return the corresponding domain result and show a distinct user-facing message."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:335"
+    condition: "Assignment belongs to the student and is pending or already in progress."
+    behavior: "Set/retain EN_DESARROLLO; other states cannot start."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:164"
+    condition: "Assignment is not found for the authenticated student or is not in development."
+    behavior: "Do not show its instructions; show not-found message."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:235"
+    condition: "Any question remains unanswered."
+    behavior: "Disable progression/final submission until current/all required answers are selected."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:358"
+    condition: "Response save fails."
+    behavior: "Remain in questionnaire and show retry message; navigate to confirmation only after successful save."
+    must_preserve: true
+error_paths:
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:115"
+    trigger: "Code is blank or domain result is a rejection."
+    outcome: "Show required, unknown, wrong-owner, already-used, or unavailable-material message."
+    contract: "Current local result variants; proposed API errors should map to these outcomes."
+    must_preserve: true
+  - source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:353"
+    trigger: "Conditional response update does not affect the owned in-progress assignment."
+    outcome: "Return false; UI shows response-save error and remains in the activity."
+    contract: "No partial success response."
+    must_preserve: true
+concurrency:
+  model: synchronous
+  tx_boundary:
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:353"
+    scope: "One conditional SQL update writes answers and final state; trace is written separately."
+    isolation: "SQLite default."
+    must_preserve: true

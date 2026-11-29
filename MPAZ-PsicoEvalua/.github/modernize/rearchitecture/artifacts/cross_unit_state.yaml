@@ -1,0 +1,60 @@
+flows:
+  - name: authenticated-user-in-memory
+    medium: static
+    key: "AppNav.usuario"
+    writer:
+      unit: android-entry
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:77"
+    reader:
+      unit: authentication-ui
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AppNav.kt:141"
+    pairing: matched
+    must_preserve: true
+    must_confirm: null
+    verification_hint: "Login as each role; confirm role home and protected navigation; logout and confirm private routes cannot be reopened."
+    notes: "The signed-in Usuario exists only in Compose state. It is not a persisted JWT/session and is lost on process recreation."
+
+  - name: assignment-code-to-student-redemption
+    medium: database
+    key: "aplicaciones.codigo + estudiante_id + estado"
+    writer:
+      unit: psychologist-workflows
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:266"
+    reader:
+      unit: student-evaluation
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/domain/usecase/CanjearCodigoEvaluacion.kt:10"
+    pairing: matched
+    must_preserve: true
+    must_confirm: null
+    verification_hint: "Create a code for one student, redeem as that student, reject a different account, and reject a used/unavailable assignment."
+    notes: "Ownership is checked by student ID. Existing historical assignments may have a null student ID and must not be assigned by matching display names."
+
+  - name: submitted-responses-to-psychologist-review
+    medium: database
+    key: "aplicaciones.respuestas + estado + fin"
+    writer:
+      unit: student-evaluation
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:353"
+    reader:
+      unit: application-review
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AplicacionesScreens.kt:160"
+    pairing: matched
+    must_preserve: true
+    must_confirm: null
+    verification_hint: "Submit all answers, then read the same assignment as its authorized psychologist and verify answers, score, note, and transitions."
+    notes: "Answers are integer indices into the instrument's current option list; material edits can alter the meaning of historical values without version snapshots."
+
+  - name: student-registration-to-psychologist-assignment
+    medium: database
+    key: "usuarios.id + usuarios.rol"
+    writer:
+      unit: authentication-ui
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:149"
+    reader:
+      unit: psychologist-workflows
+      source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/PsicologoScreens.kt:529"
+    pairing: matched
+    must_preserve: true
+    must_confirm: null
+    verification_hint: "Register a student, verify it appears in the assignment selector, and ensure the assignment stores that student's ID."
+    notes: "Public registration assigns the student role; the frontend does not expose psychologist registration."

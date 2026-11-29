@@ -1,0 +1,119 @@
+contracts:
+  - name: student-registration-and-login
+    unit: authentication-ui
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/AuthScreens.kt:129"
+    contract:
+      method: "POST"
+      path: "/api/v1/auth/login; POST /api/v1/auth/students"
+      request: "Login: email, password. Student registration: name, email, password. Registration is student-only."
+      response: "Login returns access token and authenticated profile. Registration returns created student profile."
+      error: "Proposed: 400 validation, 401 invalid credentials, 409 duplicate email."
+      auth: "Login and student registration are public; protected requests use bearer JWT."
+    target_contract:
+      method: "POST /api/v1/auth/login and POST /api/v1/auth/students -> LoginResponse / StudentProfile"
+      notes: "Proposal derived from current login/register forms; no corresponding HTTP API exists today."
+    semantic_divergence: []
+
+  - name: authenticated-profile
+    unit: profile-privacy
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/ui/GeneralScreens.kt:111"
+    contract:
+      method: "GET"
+      path: "/api/v1/users/me"
+      request: "No user ID in the request; identity is taken from the token."
+      response: "Current user's id, name, email, and role."
+      error: "Proposed: 401 absent/invalid token."
+      auth: "Bearer JWT; profile screen is read-only in the current frontend."
+    target_contract:
+      method: "GET /api/v1/users/me -> UserProfile"
+      notes: "Do not add profile editing because the frontend currently has no edit flow."
+    semantic_divergence: []
+
+  - name: materials-catalog-and-edit
+    unit: psychologist-workflows
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:205"
+    contract:
+      method: "GET, POST, PUT"
+      path: "/api/v1/materials and /api/v1/materials/{id}"
+      request: "Material metadata, ordered questions/options, status, scoring flag."
+      response: "Material list/detail or saved material."
+      error: "Proposed: 400 validation, 401/403 authorization, 404 missing material."
+      auth: "Psychologist role for create/update; current catalog/detail are psychologist-only."
+    target_contract:
+      method: "GET /api/v1/materials; GET /api/v1/materials/{id}; POST /api/v1/materials; PUT /api/v1/materials/{id}"
+      notes: "No DELETE operation is proposed: the current frontend has create and update but no delete. Keep ordered options/questions stable for assigned applications."
+    semantic_divergence: []
+
+  - name: assignment-create-and-code
+    unit: psychologist-workflows
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:266"
+    contract:
+      method: "POST"
+      path: "/api/v1/assignments"
+      request: "studentId, course (1st–8th basic grade), materialId. Psychologist identity comes from JWT, not a client-supplied email."
+      response: "Assignment id, one-time code, current state."
+      error: "Proposed: 400 invalid data, 401/403 role, 404 student/material, 409 unavailable material."
+      auth: "Psychologist role."
+    target_contract:
+      method: "POST /api/v1/assignments -> AssignmentCreated"
+      notes: "The frontend generates the code after successful assignment creation; endpoint and payload are proposed, not implemented."
+    semantic_divergence: []
+
+  - name: assignment-redeem-and-student-view
+    unit: student-evaluation
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/domain/usecase/CanjearCodigoEvaluacion.kt:10"
+    contract:
+      method: "POST, GET"
+      path: "/api/v1/assignments/redeem and /api/v1/assignments/{id}"
+      request: "Redeem request carries a code; authenticated student identity is read from JWT."
+      response: "Assignment id/state and the material snapshot needed for instructions and questions."
+      error: "Proposed error codes distinguish unknown code, wrong owner, already-used code, and unavailable material."
+      auth: "Student role; never trust a student ID supplied by the request body."
+    target_contract:
+      method: "POST /api/v1/assignments/redeem -> RedeemedAssignment; GET /api/v1/assignments/{id} -> StudentAssignment"
+      notes: "Current behavior permits an assigned student to resume an assignment already in progress; preserve this unless product rules change."
+    semantic_divergence: []
+
+  - name: response-submission-and-result
+    unit: student-evaluation
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:353"
+    contract:
+      method: "POST, GET"
+      path: "/api/v1/assignments/{id}/responses"
+      request: "Ordered response selections for all questions; student identity from JWT."
+      response: "Submission result and assignment completion state; score is available only through psychologist-authorized reads."
+      error: "Proposed: 400 incomplete/out-of-range answers, 401/403, 404 assignment, 409 invalid state."
+      auth: "Student can submit only to their own in-progress assignment."
+    target_contract:
+      method: "POST /api/v1/assignments/{id}/responses -> SubmissionReceipt"
+      notes: "The current app stores option indices and computes sum(index + 1) only after completion. Version or snapshot material questions/options to keep historical scores interpretable."
+    semantic_divergence: []
+
+  - name: psychologist-review-and-history
+    unit: application-review
+    type: rest
+    stability: may_change
+    source_loc: "app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt:377"
+    contract:
+      method: "GET, PUT"
+      path: "/api/v1/assignments?state=...; /api/v1/assignments/{id}; /api/v1/assignments/{id}/observation; /api/v1/audit"
+      request: "Filter/read assignments; observation text and an explicit review action."
+      response: "Progress, completed answers, calculated score, notes, state, and authorized audit entries."
+      error: "Proposed: 401/403 role/ownership, 404 missing assignment, 409 invalid review transition."
+      auth: "Psychologist role and assignment ownership; identity comes from JWT."
+    target_contract:
+      method: "GET /api/v1/assignments; GET /api/v1/assignments/{id}; PUT /api/v1/assignments/{id}/observation; GET /api/v1/audit"
+      notes: "The frontend currently offers monitoring, review, observations, and history. No assignment creator ID exists in SQLite, so historical ownership needs explicit migration handling."
+    semantic_divergence: []

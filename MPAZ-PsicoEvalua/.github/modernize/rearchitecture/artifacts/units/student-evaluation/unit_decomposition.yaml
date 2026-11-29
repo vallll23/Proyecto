@@ -1,0 +1,15 @@
+unit: student-evaluation
+commit: false
+candidate_splits:
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:75-234"
+    drivers: [concern_split]
+    rationale: "Code redemption and instructions establish a session and read assignment/material context; questionnaire submission owns the response write and completion result."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt"
+      lines: [75, 234]
+  - id: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt:235-462"
+    drivers: [lifecycle_split]
+    rationale: "Question-by-question local UI state and the final response write form a distinct activity lifecycle from entering/redeeming a code."
+    source_slice:
+      file: "app/src/main/java/cl/duoc/psicoevalua/ui/EstudianteScreens.kt"
+      lines: [235, 462]

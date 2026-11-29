@@ -24,7 +24,7 @@ class DatabaseHelper(context: Context) :
 
     companion object {
         const val NOMBRE_DB = "psicoevalua.db"
-        const val VERSION_DB = 3
+        const val VERSION_DB = 4
         private const val SEP = "|||"
     }
 
@@ -83,10 +83,10 @@ class DatabaseHelper(context: Context) :
             )
         """.trimIndent())
 
-        insertarUsuario(db, "Psicólogo Demo", "psicologo@mpaz.cl", "Demo1234", Rol.PSICOLOGO)
-        insertarUsuario(db, "Estudiante Demo", "estudiante@mpaz.cl", "Demo1234", Rol.ESTUDIANTE)
+        insertarUsuario(db, "Psicólogo", "psicologo@mpaz.cl", "Demo1234", Rol.PSICOLOGO)
+        insertarUsuario(db, "Estudiante", "estudiante@mpaz.cl", "Demo1234", Rol.ESTUDIANTE)
 
-        DatosDemo.instrumentos.forEach { inst ->
+        DatosIniciales.instrumentos.forEach { inst ->
             val cv = ContentValues().apply {
                 put("nombre", inst.nombre)
                 put("tipo", inst.tipo)
@@ -102,7 +102,7 @@ class DatabaseHelper(context: Context) :
             db.insert("instrumentos", null, cv)
         }
 
-        DatosDemo.aplicaciones.forEachIndexed { idx, app ->
+        DatosIniciales.aplicaciones.forEachIndexed { idx, app ->
             val cv = ContentValues().apply {
                 put("codigo", "PSI-100${idx + 1}")
                 put("estudiante", app.estudiante)
@@ -122,6 +122,27 @@ class DatabaseHelper(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE aplicaciones ADD COLUMN estudiante_id INTEGER")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("UPDATE usuarios SET nombre = 'Psicólogo' WHERE correo = 'psicologo@mpaz.cl' AND nombre = 'Psicólogo Demo'")
+            db.execSQL("UPDATE usuarios SET nombre = 'Estudiante' WHERE correo = 'estudiante@mpaz.cl' AND nombre = 'Estudiante Demo'")
+            db.execSQL("""
+                UPDATE instrumentos
+                SET nombre = 'Cuestionario de Bienestar Escolar',
+                    tipo = 'Cuestionario educativo',
+                    descripcion = 'Material de referencia sobre bienestar escolar. No cuenta con validación psicométrica y no debe usarse para conclusiones.'
+                WHERE nombre = 'Inventario de Bienestar Escolar (Simulado)'
+            """.trimIndent())
+            db.execSQL("""
+                UPDATE instrumentos
+                SET nombre = 'Instrumento estandarizado protegido'
+                WHERE nombre = 'Prueba Estandarizada Protegida (ejemplo)'
+            """.trimIndent())
+            db.execSQL("""
+                UPDATE aplicaciones
+                SET observacion = 'Observación pendiente de validación por el profesional responsable.'
+                WHERE observacion = 'Observación ficticia de prueba: el estudiante se mostró atento durante la aplicación.'
+            """.trimIndent())
         }
     }
 

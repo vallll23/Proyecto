@@ -6,7 +6,7 @@ import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
 import cl.duoc.psicoevalua.domain.model.Instrumento
 import cl.duoc.psicoevalua.domain.model.RegistroTraza
 
-object DatosDemo {
+object DatosIniciales {
 
     private val escalaFrecuencia = listOf("Nunca", "A veces", "Casi siempre", "Siempre")
     private val escalaAcuerdo = listOf(
@@ -22,7 +22,7 @@ object DatosDemo {
             id = 1,
             nombre = "Cuestionario de Hábitos de Estudio",
             tipo = "Cuestionario educativo (propio)",
-            descripcion = "Cuestionario educativo no diagnóstico creado para la demostración. Recoge hábitos generales de estudio.",
+            descripcion = "Cuestionario educativo no diagnóstico sobre hábitos generales de estudio.",
             rangoEdad = "5.º a 8.º básico",
             tiempoMin = 10,
             estado = EstadoInstrumento.DISPONIBLE,
@@ -42,9 +42,9 @@ object DatosDemo {
         ),
         Instrumento(
             id = 2,
-            nombre = "Inventario de Bienestar Escolar (Simulado)",
-            tipo = "Prueba psicométrica SIMULADA",
-            descripcion = "Estructura e ítems simulados para representar el funcionamiento de una prueba psicométrica con puntaje. No es un instrumento real.",
+            nombre = "Cuestionario de Bienestar Escolar",
+            tipo = "Cuestionario educativo",
+            descripcion = "Material de referencia sobre bienestar escolar. No cuenta con validación psicométrica y no debe usarse para conclusiones.",
             rangoEdad = "6.º a 8.º básico",
             tiempoMin = 12,
             estado = EstadoInstrumento.DISPONIBLE,
@@ -84,9 +84,9 @@ object DatosDemo {
         ),
         Instrumento(
             id = 4,
-            nombre = "Prueba Estandarizada Protegida (ejemplo)",
+            nombre = "Instrumento estandarizado protegido",
             tipo = "Prueba psicométrica estandarizada",
-            descripcion = "Representa un instrumento con licencia. No se incorporan ítems, baremos ni pautas hasta contar con autorización institucional y licencia de uso.",
+            descripcion = "No se incluyen ítems ni baremos. Su uso requiere autorización institucional y licencia correspondiente.",
             rangoEdad = "Según manual",
             tiempoMin = 40,
             estado = EstadoInstrumento.PENDIENTE,
@@ -122,7 +122,7 @@ object DatosDemo {
             estado = EstadoAplicacion.REVISADA, progreso = 1f,
             inicio = "21-10-2026 10:00", fin = "21-10-2026 10:14",
             respuestas = listOf(3, 4, 2, 3, 4, 3, 2, 4),
-            observacion = "Observación ficticia de prueba: el estudiante se mostró atento durante la aplicación."
+            observacion = "Observación pendiente de validación por el profesional responsable."
         ),
         Aplicacion(
             id = 3, estudiante = "EST-003", curso = "7.º A ", instrumentoId = 3,

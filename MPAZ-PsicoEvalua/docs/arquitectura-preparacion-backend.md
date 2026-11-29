@@ -2,14 +2,14 @@
 
 ## Alcance actual
 
-La aplicación sigue siendo un único módulo Android con Jetpack Compose y SQLite local. No se conectó un backend ni una base de datos externa. Las cuentas demo, materiales, asignaciones, actividades, respuestas, observaciones, resultados y trazabilidad siguen almacenándose localmente.
+La aplicación sigue siendo un único módulo Android con Jetpack Compose y SQLite local. No se conectó un backend ni una base de datos externa. Las cuentas y registros precargados, materiales, asignaciones, actividades, respuestas, observaciones, resultados y trazabilidad siguen almacenándose localmente.
 
 ## Correcciones de la rúbrica
 
 - Las rutas de psicólogo y estudiante comprueban el rol autenticado. El perfil requiere una sesión activa y presenta únicamente el usuario de esa sesión.
 - El cierre de sesión limpia el usuario activo y retira la pila de navegación privada.
 - La navegación inferior conserva la pantalla principal del rol activo como raíz, evitando que el alumno comparta las rutas iniciales del psicólogo.
-- El registro público solo crea cuentas de estudiante. Las cuentas de psicólogo requieren provisión institucional; se conserva la cuenta demo ya existente.
+- El registro público solo crea cuentas de estudiante. Las cuentas de psicólogo requieren provisión institucional; se conserva la cuenta inicial ya existente.
 - El estudiante dispone de acceso a su perfil desde la navegación principal.
 - Las nuevas asignaciones guardan `usuarios.id` del estudiante, elegido desde las cuentas locales registradas.
 - En la creación de una aplicación, el curso se selecciona desde un desplegable con opciones de 1.º a 8.º básico.
@@ -64,7 +64,7 @@ Estas son fronteras de responsabilidad, no servicios implementados ni contratos 
 ## Archivos cambiados o añadidos
 
 - Gradle: `app/build.gradle.kts`, `gradle/wrapper/gradle-wrapper.properties`; se generaron `gradlew`, `gradlew.bat` y `gradle/wrapper/gradle-wrapper.jar` para que el wrapper sea ejecutable.
-- Datos: `app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt`, `DatosDemo.kt`, `LocalPsicoEvaluaRepository.kt`, `data/remote/ApiResult.kt` y `RetrofitProvider.kt`.
+- Datos: `app/src/main/java/cl/duoc/psicoevalua/data/DatabaseHelper.kt`, `DatosIniciales.kt`, `LocalPsicoEvaluaRepository.kt`, `data/remote/ApiResult.kt` y `RetrofitProvider.kt`.
 - Dominio: `domain/model/Models.kt`, `domain/repository/PsicoEvaluaRepository.kt`, `RepositorioCanjeCodigo.kt`, `domain/usecase/CanjearCodigoEvaluacion.kt` y `CalcularPuntajeEvaluacion.kt`.
 - Presentación: `ui/AppNav.kt`, `AuthScreens.kt`, `PsicologoScreens.kt`, `EstudianteScreens.kt`, `AplicacionesScreens.kt`, `Components.kt` y `GeneralScreens.kt`.
 - Pruebas: `app/src/test/java/cl/duoc/psicoevalua/domain/usecase/CanjearCodigoEvaluacionTest.kt` y `CalcularPuntajeEvaluacionTest.kt`.
@@ -74,8 +74,8 @@ Estas son fronteras de responsabilidad, no servicios implementados ni contratos 
 - `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`: exitoso con Gradle 8.13 y JDK 21.
 - Gradle 9.7.1 fallaba al aplicar AGP 8.13.2 porque el plugin usa una API interna retirada en Gradle 9.6; por eso el wrapper se fijó en 8.13, compatible y validado.
 - Pruebas unitarias: 7 casos, 0 fallos; cubren canje por propietario/estado/disponibilidad y cálculo de puntaje.
-- Prueba interactiva en el emulador Pixel 6: inicio de sesión del psicólogo demo, panel y perfil; en «Nueva aplicación» se verificó el desplegable completo (1.º–8.º básico), se seleccionó 6.º básico, un estudiante registrado y «Cuestionario de Hábitos de Estudio», y se generó una asignación con código.
-- Prueba interactiva del estudiante demo: inicio de sesión, canje del código asignado, pantalla de instrucciones, cuestionario de 8 preguntas, envío de respuestas y confirmación «¡Respuestas enviadas!» / «Aplicación finalizada». Esto verifica el flujo feliz hasta el guardado y la pantalla de término.
+- Prueba interactiva en el emulador Pixel 6: inicio de sesión de la cuenta inicial del psicólogo, panel y perfil; en «Nueva aplicación» se verificó el desplegable completo (1.º–8.º básico), se seleccionó 6.º básico, un estudiante registrado y «Cuestionario de Hábitos de Estudio», y se generó una asignación con código.
+- Prueba interactiva de la cuenta inicial del estudiante: inicio de sesión, canje del código asignado, pantalla de instrucciones, cuestionario de 8 preguntas, envío de respuestas y confirmación «¡Respuestas enviadas!» / «Aplicación finalizada». Esto verifica el flujo feliz hasta el guardado y la pantalla de término.
 - La navegación del estudiante mostró la pestaña Perfil, pero no se llegó a abrir ni verificar su contenido en esta sesión. Tampoco se verificó después del envío que la asignación aparezca como finalizada en las vistas de resultados/revisión del psicólogo, ni se probaron códigos inválidos o pertenecientes a otro estudiante.
 - El emulador pasó a estado `offline` inmediatamente después de finalizar la actividad; reiniciar el transporte ADB no lo recuperó. Por eso se detuvo la prueba antes de volver al psicólogo. No se interpreta este problema del emulador como un fallo de la aplicación.
-- La prueba interactiva utilizó datos demo locales; no fue una instalación sobre una base de datos preexistente. La migración no destructiva de SQLite se verificó mediante código y compilación, no con una prueba instrumentada de migración.
+- La prueba interactiva utilizó registros locales precargados; no fue una instalación sobre una base de datos preexistente. La migración no destructiva de SQLite se verificó mediante código y compilación, no con una prueba instrumentada de migración.

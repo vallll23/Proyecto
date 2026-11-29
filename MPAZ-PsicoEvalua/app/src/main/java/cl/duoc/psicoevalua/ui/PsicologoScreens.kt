@@ -152,7 +152,7 @@ fun PsiHomeScreen(
 
             Aparecer(3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TarjetaAccion(Icons.Filled.Category, "Catálogo", "Instrumentos autorizados o simulados", onCatalogo, Modifier.weight(1f))
+                    TarjetaAccion(Icons.Filled.Category, "Catálogo", "Instrumentos y materiales disponibles", onCatalogo, Modifier.weight(1f))
                     TarjetaAccion(Icons.Filled.AddCircle, "Nueva aplicación", "Asignar un instrumento", onNueva, Modifier.weight(1f))
                 }
             }
@@ -225,7 +225,7 @@ fun CatalogoScreen(
             ) {
                 item {
                     Text(
-                        "Solo se listan instrumentos propios, públicos, simulados o con autorización.",
+                        "Revisa la autorización y disponibilidad de cada material antes de asignarlo.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -317,7 +317,7 @@ fun DetalleInstrumentoScreen(
                         InfoFila("Rango de edad", inst.rangoEdad)
                         InfoFila("Tiempo estimado", "${inst.tiempoMin} min")
                         InfoFila("Preguntas", if (inst.preguntas.isEmpty()) "—" else "${inst.preguntas.size}")
-                        InfoFila("Puntaje de prueba", if (inst.puntuable) "Sí (autorizado/simulado)" else "No aplica")
+                        InfoFila("Puntaje", if (inst.puntuable) "Sí" else "No aplica")
                     }
                 }
             }

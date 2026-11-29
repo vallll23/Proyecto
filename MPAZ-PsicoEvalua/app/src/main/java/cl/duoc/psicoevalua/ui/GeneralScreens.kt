@@ -59,12 +59,12 @@ fun PrivacidadScreen(onVolver: () -> Unit) {
             "La aplicación es una herramienta de apoyo: no diagnostica, no emite conclusiones clínicas ni toma decisiones automáticas."
         ),
         PuntoPrivacidad(
-            Icons.Filled.Science, "Datos ficticios",
-            "En esta demostración todos los estudiantes, respuestas y puntajes son inventados. No se usan nombres, RUT ni antecedentes PIE reales."
+            Icons.Filled.Science, "Datos de uso local",
+            "La aplicación incluye registros iniciales almacenados en el dispositivo. Antes de trabajar con estudiantes, se requiere revisión institucional de finalidad, acceso, seguridad y retención."
         ),
         PuntoPrivacidad(
             Icons.Filled.VerifiedUser, "Instrumentos autorizados",
-            "Solo se usan instrumentos propios, públicos, simulados o con licencia. Las pruebas estandarizadas protegidas no se reproducen."
+            "Se utilizan instrumentos propios o públicos y materiales autorizados cuando corresponda. No se incluyen ítems ni baremos protegidos."
         ),
         PuntoPrivacidad(
             Icons.Filled.School, "Uso supervisado",

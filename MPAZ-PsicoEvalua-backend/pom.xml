@@ -21,6 +21,8 @@
     <modules>
         <module>identity-service</module>
         <module>materials-service</module>
+        <module>evaluation-service</module>
+        <module>api-gateway</module>
     </modules>
 
     <properties>

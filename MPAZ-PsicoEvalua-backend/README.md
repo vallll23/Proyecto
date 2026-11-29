@@ -1,6 +1,6 @@
 # MPAZ-PsicoEvalua backend
 
-Backend Java/Spring separado del proyecto Android. El primer servicio que se implementa es `identity-service`; los demás se añadirán e integrarán por etapas.
+Backend Java/Spring separado del proyecto Android. Incluye identidad, materiales, evaluaciones y una entrada API Gateway.
 
 ## Stack y compatibilidad
 
@@ -12,9 +12,15 @@ Backend Java/Spring separado del proyecto Android. El primer servicio que se imp
 
 ## Estado
 
-Implementado en esta etapa: servicio de identidad con cuentas de estudiante, autenticación BCrypt/JWT, perfil `/me`, validaciones, persistencia H2 en archivo, consola H2 solo en perfil `dev`, Actuator, OpenAPI y pruebas.
+Implementado: `identity-service` con cuentas de estudiante, autenticación BCrypt/JWT, perfil `/me`, validaciones, persistencia H2 en archivo, consola H2 solo en perfil `dev`, Actuator, OpenAPI y pruebas.
 
-No implementado todavía: materiales, evaluaciones, gateway, importación de SQLite ni integración Android. No existen endpoints funcionales para esos servicios aún.
+Implementado: `materials-service` con persistencia H2 independiente, consulta y modificación de instrumentos por psicólogo, lectura por psicólogo y estudiante, validaciones, Actuator, OpenAPI y pruebas.
+
+Implementado: `evaluation-service` con persistencia H2 independiente, asignaciones, códigos, estados, respuestas, observaciones y revisión.
+
+Implementado: `api-gateway` en el puerto 8080 con rutas hacia los tres servicios.
+
+No implementado todavía: importación completa de SQLite al backend y sustitución total de los repositorios locales en Android.
 
 ## Ejecutar identity-service
 
@@ -43,7 +49,40 @@ Para crear el primer psicólogo, define `BOOTSTRAP_PSYCHOLOGIST_ENABLED=true`, `
 - `POST /api/v1/auth/login`: autentica y emite JWT.
 - `GET /api/v1/users/me`: devuelve el perfil asociado al subject del token.
 
-Los contratos de materiales y evaluaciones todavía son propuestas; no se deben tratar como APIs disponibles hasta que se implementen y prueben.
+Materiales implementados:
+
+- `GET /api/v1/materials`: consulta disponible para psicólogo y estudiante autenticado.
+- `GET /api/v1/materials/{id}`: consulta el detalle.
+- `POST /api/v1/materials`: crea un instrumento; requiere rol de psicólogo.
+- `PUT /api/v1/materials/{id}`: modifica un instrumento; requiere rol de psicólogo.
+
+Evaluaciones implementadas:
+
+- `POST /api/v1/assignments`: crea una asignación; requiere psicólogo.
+- `GET /api/v1/assignments`: lista asignaciones según el rol autenticado.
+- `GET /api/v1/assignments/{id}`: consulta una asignación si el usuario es dueño.
+- `POST /api/v1/assignments/redeem`: canjea un código como estudiante autenticado.
+- `POST /api/v1/assignments/{id}/responses`: registra respuestas y finaliza.
+- `POST /api/v1/assignments/{id}/observation`: guarda observación y revisión.
+
+## Ejecutar los servicios
+
+Genera una clave JWT una vez y reutiliza exactamente el mismo `JWT_SECRET` en los cuatro servicios:
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot'
+$env:JWT_SECRET=[Convert]::ToBase64String([byte[]]::new(32))
+```
+
+Ejecuta cada módulo en una terminal independiente desde `MPAZ-PsicoEvalua-backend`:
+
+```powershell
+$maven="$env:USERPROFILE\.maven\apache-maven-3.9.15\bin\mvn.cmd"
+& $maven -f identity-service\pom.xml spring-boot:run
+& $maven -f materials-service\pom.xml spring-boot:run
+& $maven -f evaluation-service\pom.xml spring-boot:run
+& $maven -f api-gateway\pom.xml spring-boot:run
+```
 
 ## Migración SQLite
 

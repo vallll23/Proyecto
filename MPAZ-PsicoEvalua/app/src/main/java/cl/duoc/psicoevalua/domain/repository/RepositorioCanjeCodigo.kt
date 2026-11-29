@@ -1,10 +1,7 @@
 package cl.duoc.psicoevalua.domain.repository
 
-import cl.duoc.psicoevalua.domain.model.Aplicacion
-import cl.duoc.psicoevalua.domain.model.Instrumento
+import cl.duoc.psicoevalua.domain.model.ResultadoCanjeCodigo
 
 interface RepositorioCanjeCodigo {
-    fun buscarAplicacionPorCodigo(codigo: String): Aplicacion?
-    fun obtenerInstrumento(id: Int): Instrumento?
-    fun iniciarAplicacion(id: Int, estudianteId: Long): Boolean
+    suspend fun canjearCodigo(codigo: String, estudianteId: Long): ResultadoCanjeCodigo
 }

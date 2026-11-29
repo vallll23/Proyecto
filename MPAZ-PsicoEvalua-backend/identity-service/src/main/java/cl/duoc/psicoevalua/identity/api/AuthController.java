@@ -47,4 +47,16 @@ public class AuthController {
     public ProfileResponse profile(@AuthenticationPrincipal Jwt jwt) {
         return authService.profile(Long.parseLong(jwt.getSubject()));
     }
+
+    @GetMapping("/users/students")
+    @Operation(summary = "Listar cuentas de estudiante para asignaciones")
+    public java.util.List<ProfileResponse> students() {
+        return authService.students();
+    }
+
+    @GetMapping("/users/students/{id}")
+    @Operation(summary = "Consultar un estudiante por su identificador")
+    public ProfileResponse student(@org.springframework.web.bind.annotation.PathVariable long id) {
+        return authService.student(id);
+    }
 }

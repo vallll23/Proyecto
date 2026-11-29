@@ -3,6 +3,7 @@ package cl.duoc.psicoevalua.identity.api;
 import cl.duoc.psicoevalua.identity.api.dto.ApiErrorResponse;
 import cl.duoc.psicoevalua.identity.service.EmailAlreadyRegisteredException;
 import cl.duoc.psicoevalua.identity.service.InvalidCredentialsException;
+import cl.duoc.psicoevalua.identity.service.StudentNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -29,6 +30,12 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public ApiErrorResponse invalidCredentials(InvalidCredentialsException exception) {
         return error(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(StudentNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ApiErrorResponse studentNotFound(StudentNotFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "STUDENT_NOT_FOUND", exception.getMessage(), Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

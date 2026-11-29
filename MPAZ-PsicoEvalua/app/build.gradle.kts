@@ -16,7 +16,7 @@ android {
         buildConfigField(
             "String",
             "PSICOEVALUA_API_BASE_URL",
-            "\"${providers.gradleProperty("psicoevaluaApiBaseUrl").orElse("").get()}\""
+            "\"${providers.gradleProperty("psicoevaluaApiBaseUrl").orElse("http://10.0.2.2:8080/").get()}\""
         )
     }
 
@@ -60,6 +60,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.7.7")
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
 

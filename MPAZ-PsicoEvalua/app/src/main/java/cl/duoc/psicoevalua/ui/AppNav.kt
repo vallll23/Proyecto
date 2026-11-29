@@ -20,7 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
+import cl.duoc.psicoevalua.data.RemotePsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.usecase.CanjearCodigoEvaluacion
@@ -76,10 +76,33 @@ private fun RutaProtegida(
 @Composable
 fun AppNav() {
     val contexto = LocalContext.current
-    val repositorio = remember { LocalPsicoEvaluaRepository(contexto.applicationContext) }
+    val repositorio = remember { RemotePsicoEvaluaRepository(contexto.applicationContext) }
     val canjearCodigo = remember(repositorio) { CanjearCodigoEvaluacion(repositorio) }
     val nav = rememberNavController()
     var usuario by remember { mutableStateOf<Usuario?>(null) }
+    var sesionRestaurada by remember { mutableStateOf(false) }
+    var splashTerminado by remember { mutableStateOf(false) }
+
+    LaunchedEffect(repositorio) {
+        try {
+            usuario = repositorio.restaurarSesion()
+        } catch (_: java.io.IOException) {
+            // The token remains stored; the login screen can report the network failure.
+        } finally {
+            sesionRestaurada = true
+        }
+    }
+
+    LaunchedEffect(sesionRestaurada, splashTerminado) {
+        if (sesionRestaurada && splashTerminado) {
+            val destino = when (usuario?.rol) {
+                Rol.PSICOLOGO -> Rutas.PSI_HOME
+                Rol.ESTUDIANTE -> Rutas.EST_CODIGO
+                null -> Rutas.LOGIN
+            }
+            nav.navigate(destino) { popUpTo(Rutas.SPLASH) { inclusive = true } }
+        }
+    }
 
     val entradaActual by nav.currentBackStackEntryAsState()
     val rutaActual = entradaActual?.destination?.route
@@ -90,6 +113,7 @@ fun AppNav() {
         (usuario?.rol == Rol.ESTUDIANTE && rutaActual == Rutas.PERFIL)
 
     fun irALogin() {
+        repositorio.cerrarSesion()
         usuario = null
         nav.navigate(Rutas.LOGIN) { popUpTo(nav.graph.id) { inclusive = true } }
     }
@@ -134,9 +158,7 @@ fun AppNav() {
             }
         ) {
             composable(Rutas.SPLASH) {
-                SplashScreen(onTerminar = {
-                    nav.navigate(Rutas.LOGIN) { popUpTo(Rutas.SPLASH) { inclusive = true } }
-                })
+                SplashScreen(onTerminar = { splashTerminado = true })
             }
             composable(Rutas.LOGIN) {
                 LoginScreen(

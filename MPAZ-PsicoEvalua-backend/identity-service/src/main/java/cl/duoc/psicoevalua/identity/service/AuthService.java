@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.List;
 
 @Service
 public class AuthService {
@@ -75,6 +76,22 @@ public class AuthService {
     public ProfileResponse profile(long userId) {
         UserAccount user = users.findById(userId)
                 .orElseThrow(InvalidCredentialsException::new);
+        return toProfile(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProfileResponse> students() {
+        return users.findAll().stream()
+                .filter(user -> user.getRole() == UserRole.STUDENT)
+                .map(this::toProfile)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ProfileResponse student(long id) {
+        UserAccount user = users.findById(id)
+                .filter(account -> account.getRole() == UserRole.STUDENT)
+                .orElseThrow(() -> new StudentNotFoundException());
         return toProfile(user);
     }
 

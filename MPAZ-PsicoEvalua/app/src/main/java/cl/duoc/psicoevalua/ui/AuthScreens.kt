@@ -404,8 +404,7 @@ fun RegistroScreen(
     if (exito) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("¡Cuenta creada!") },
-            text = { Text("Tu cuenta de estudiante se guardó localmente. Ya puedes iniciar sesión.") },
+            title = { Text("Usuario creado exitosamente") },
             confirmButton = {
                 TextButton(onClick = onRegistrado) { Text("Ir a iniciar sesión") }
             }

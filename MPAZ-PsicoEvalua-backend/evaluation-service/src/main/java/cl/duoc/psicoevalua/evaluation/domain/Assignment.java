@@ -26,7 +26,7 @@ public class Assignment {
     private Long id;
     @Column(nullable = false, unique = true, length = 32)
     private String code;
-    @Column(nullable = false)
+    @Column
     private Long studentId;
     @Column(nullable = false, length = 120)
     private String studentName;
@@ -99,7 +99,7 @@ public class Assignment {
     public boolean isReviewed() { return reviewed; }
 
     public boolean start(Long authenticatedStudentId) {
-        if (!studentId.equals(authenticatedStudentId)) return false;
+        if (studentId == null || !studentId.equals(authenticatedStudentId)) return false;
         if (status == AssignmentStatus.PENDIENTE || status == AssignmentStatus.EN_DESARROLLO) {
             status = AssignmentStatus.EN_DESARROLLO;
             return true;
@@ -108,7 +108,8 @@ public class Assignment {
     }
 
     public boolean submit(Long authenticatedStudentId, List<Integer> submittedResponses) {
-        if (!studentId.equals(authenticatedStudentId) || status != AssignmentStatus.EN_DESARROLLO) return false;
+        if (studentId == null || !studentId.equals(authenticatedStudentId)
+                || status != AssignmentStatus.EN_DESARROLLO) return false;
         if (submittedResponses.size() != instrumentQuestions.size()) return false;
         if (submittedResponses.stream().anyMatch(index -> index < 0 || index >= instrumentScale.size())) return false;
         responses = new ArrayList<>(submittedResponses);

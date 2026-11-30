@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.AuthRepository
+import cl.duoc.psicoevalua.domain.repository.RepositoryException
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -129,16 +130,20 @@ fun SplashScreen(onTerminar: () -> Unit) {
 fun LoginScreen(
     authRepository: AuthRepository,
     onExito: (Usuario) -> Unit,
-    onIrRegistro: () -> Unit
+    onIrRegistro: () -> Unit,
+    errorInicial: String? = null
 ) {
     var correo by rememberSaveable { mutableStateOf("") }
     var clave by rememberSaveable { mutableStateOf("") }
     var verClave by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf(errorInicial) }
     var cargando by remember { mutableStateOf(false) }
     var intentosFallidos by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(errorInicial) {
+        if (errorInicial != null) error = errorInicial
+    }
 
     val sacudida = remember { Animatable(0f) }
     LaunchedEffect(intentosFallidos) {
@@ -159,13 +164,23 @@ fun LoginScreen(
             cargando = true
             error = null
             scope.launch {
-                val usuario = withContext(Dispatchers.IO) { authRepository.autenticar(correo, clave) }
-                withContext(Dispatchers.Main.immediate) {
-                    cargando = false
-                    if (usuario != null) {
-                        onExito(usuario)
-                    } else {
-                        error = "Correo o contraseña incorrectos."
+                try {
+                    val usuario = withContext(Dispatchers.IO) {
+                        authRepository.autenticar(correo, clave)
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        cargando = false
+                        if (usuario != null) {
+                            onExito(usuario)
+                        } else {
+                            error = "Correo o contraseña incorrectos."
+                            intentosFallidos++
+                        }
+                    }
+                } catch (exception: RepositoryException) {
+                    withContext(Dispatchers.Main.immediate) {
+                        cargando = false
+                        error = exception.message ?: "No se pudo iniciar sesión."
                         intentosFallidos++
                     }
                 }
@@ -303,15 +318,18 @@ fun RegistroScreen(
         if (valido) {
             cargando = true
             scope.launch {
-                val resultado = withContext(Dispatchers.IO) {
-                    authRepository.registrarEstudiante(nombre, correo, clave)
-                }
-                withContext(Dispatchers.Main.immediate) {
+                try {
+                    val resultado = withContext(Dispatchers.IO) {
+                        authRepository.registrarEstudiante(nombre, correo, clave)
+                    }
                     cargando = false
                     when (resultado) {
                         is ResultadoRegistro.Exito -> exito = true
                         is ResultadoRegistro.Error -> errorGeneral = resultado.mensaje
                     }
+                } catch (exception: RepositoryException) {
+                    cargando = false
+                    errorGeneral = exception.message ?: "No se pudo crear la cuenta."
                 }
             }
         }

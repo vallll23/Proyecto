@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,10 +22,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import cl.duoc.psicoevalua.BuildConfig
+import cl.duoc.psicoevalua.data.remote.ApiClient
+import cl.duoc.psicoevalua.data.remote.EncryptedSessionTokenStore
 import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
+import cl.duoc.psicoevalua.data.remote.RemotePsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
+import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
+import cl.duoc.psicoevalua.domain.repository.RepositoryException
 import cl.duoc.psicoevalua.domain.usecase.AutorizacionPorRol
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object Rutas {
     const val SPLASH = "splash"
@@ -77,11 +87,25 @@ private fun RutaProtegida(
 }
 
 @Composable
-fun AppNav() {
+fun AppNav(repositoryOverride: PsicoEvaluaRepository? = null) {
     val contexto = LocalContext.current
-    val repository = remember { LocalPsicoEvaluaRepository(contexto.applicationContext) }
+    val repository = remember(repositoryOverride, contexto.applicationContext) {
+        repositoryOverride ?: run {
+            val tokenStore = EncryptedSessionTokenStore(contexto.applicationContext)
+            val apiServices = BuildConfig.API_BASE_URL.takeIf { it.isNotBlank() }?.let {
+                ApiClient.create(it, tokenStore)
+            }
+            RemotePsicoEvaluaRepository(
+                local = LocalPsicoEvaluaRepository(contexto.applicationContext),
+                services = apiServices,
+                tokenStore = tokenStore
+            )
+        }
+    }
     val nav = rememberNavController()
+    val scope = rememberCoroutineScope()
     var usuario by remember { mutableStateOf<Usuario?>(null) }
+    var errorInicioSesion by remember { mutableStateOf<String?>(null) }
 
     val entradaActual by nav.currentBackStackEntryAsState()
     val rutaActual = entradaActual?.destination?.route
@@ -131,7 +155,26 @@ fun AppNav() {
         ) {
             composable(Rutas.SPLASH) {
                 SplashScreen(onTerminar = {
-                    nav.navigate(Rutas.LOGIN) { popUpTo(Rutas.SPLASH) { inclusive = true } }
+                    scope.launch {
+                        val restoration = try {
+                            withContext(Dispatchers.IO) { repository.restaurarSesion() } to null
+                        } catch (exception: RepositoryException) {
+                            null to (exception.message ?: "No se pudo recuperar la sesión.")
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            restoration.second?.let { errorInicioSesion = it }
+                            val restoredUser = restoration.first
+                            usuario = restoredUser
+                            val destination = when (restoredUser?.rol) {
+                                Rol.PSICOLOGO -> Rutas.PSI_HOME
+                                Rol.ESTUDIANTE -> Rutas.EST_CODIGO
+                                null -> Rutas.LOGIN
+                            }
+                            nav.navigate(destination) {
+                                popUpTo(Rutas.SPLASH) { inclusive = true }
+                            }
+                        }
+                    }
                 })
             }
             composable(Rutas.LOGIN) {
@@ -142,7 +185,8 @@ fun AppNav() {
                         val destino = if (u.rol == Rol.PSICOLOGO) Rutas.PSI_HOME else Rutas.EST_CODIGO
                         nav.navigate(destino) { popUpTo(Rutas.LOGIN) { inclusive = true } }
                     },
-                    onIrRegistro = { nav.navigate(Rutas.REGISTRO) }
+                    onIrRegistro = { nav.navigate(Rutas.REGISTRO) },
+                    errorInicial = errorInicioSesion
                 )
             }
             composable(Rutas.REGISTRO) {

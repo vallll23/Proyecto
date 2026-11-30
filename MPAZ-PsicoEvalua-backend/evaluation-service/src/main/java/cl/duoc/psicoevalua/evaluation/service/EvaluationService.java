@@ -17,16 +17,23 @@ public class EvaluationService {
     private static final char[] CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
     private final AssignmentRepository assignments;
     private final MaterialCatalogClient materials;
+    private final IdentityClient identity;
     private final SecureRandom random = new SecureRandom();
 
-    public EvaluationService(AssignmentRepository assignments, MaterialCatalogClient materials) {
+    public EvaluationService(
+            AssignmentRepository assignments,
+            MaterialCatalogClient materials,
+            IdentityClient identity) {
         this.assignments = assignments;
         this.materials = materials;
+        this.identity = identity;
     }
 
     @Transactional
     public AssignmentResponse create(CreateAssignmentRequest request, Jwt psychologistJwt) {
         String psychologistToken = "Bearer " + psychologistJwt.getTokenValue();
+        IdentityClient.StudentSnapshot student =
+                identity.getStudent(request.studentId(), psychologistToken);
         MaterialCatalogClient.MaterialSnapshot material =
                 materials.getMaterial(request.instrumentId(), psychologistToken);
         if (!"DISPONIBLE".equals(material.status())) {
@@ -40,7 +47,7 @@ public class EvaluationService {
         Assignment assignment = new Assignment(
                 generateUniqueCode(),
                 request.studentId(),
-                request.studentName().trim(),
+                student.name(),
                 request.course().trim(),
                 request.instrumentId(),
                 psychologistId,
@@ -76,7 +83,7 @@ public class EvaluationService {
         Long studentId = Long.parseLong(jwt.getSubject());
         Assignment assignment = assignments.findById(id)
                 .orElseThrow(() -> new EvaluationExceptions.AssignmentNotFoundException(id));
-        if (!assignment.getStudentId().equals(studentId)) {
+        if (assignment.getStudentId() == null || !assignment.getStudentId().equals(studentId)) {
             throw new EvaluationExceptions.AssignmentOwnershipException();
         }
         return toResponse(assignment);
@@ -87,7 +94,7 @@ public class EvaluationService {
         Long studentId = Long.parseLong(jwt.getSubject());
         Assignment assignment = assignments.findByCode(code.trim().toUpperCase())
                 .orElseThrow(EvaluationExceptions.CodeNotFoundException::new);
-        if (!assignment.getStudentId().equals(studentId)) {
+        if (assignment.getStudentId() == null || !assignment.getStudentId().equals(studentId)) {
             throw new EvaluationExceptions.AssignmentOwnershipException();
         }
         if (assignment.getStatus() == AssignmentStatus.FINALIZADA
@@ -104,7 +111,7 @@ public class EvaluationService {
         Assignment assignment = assignments.findById(id)
                 .orElseThrow(() -> new EvaluationExceptions.AssignmentNotFoundException(id));
         if (!assignment.submit(studentId, responses)) {
-            if (!assignment.getStudentId().equals(studentId)) {
+            if (assignment.getStudentId() == null || !assignment.getStudentId().equals(studentId)) {
                 throw new EvaluationExceptions.AssignmentOwnershipException();
             }
             throw new EvaluationExceptions.InvalidAssignmentStateException(

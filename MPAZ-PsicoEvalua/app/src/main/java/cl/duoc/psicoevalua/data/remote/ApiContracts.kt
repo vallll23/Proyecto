@@ -87,6 +87,9 @@ interface IdentityApi {
 
     @GET("api/v1/users/me")
     suspend fun profile(): Response<ProfileResponseDto>
+
+    @GET("api/v1/users/students")
+    suspend fun students(): Response<List<ProfileResponseDto>>
 }
 
 interface MaterialsApi {

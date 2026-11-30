@@ -16,7 +16,7 @@ Implementado: `identity-service` con cuentas de estudiante, autenticación BCryp
 
 Implementado: `materials-service` con persistencia H2 independiente, consulta y modificación de instrumentos por psicólogo, lectura por psicólogo y estudiante, validaciones, Actuator, OpenAPI y pruebas.
 
-Implementado: `evaluation-service` con persistencia H2 independiente, asignaciones, códigos, estados, respuestas, observaciones y revisión.
+Implementado: `evaluation-service` con persistencia H2 independiente, asignaciones, códigos, estados, respuestas, observaciones y revisión. La creación de asignaciones valida el ID contra `identity-service` usando el JWT del psicólogo y toma el nombre desde la cuenta autenticada.
 
 Implementado: `api-gateway` en el puerto 8080 con rutas hacia los tres servicios.
 
@@ -48,6 +48,7 @@ Para crear el primer psicólogo, define `BOOTSTRAP_PSYCHOLOGIST_ENABLED=true`, `
 - `POST /api/v1/auth/students`: crea exclusivamente cuentas de estudiante.
 - `POST /api/v1/auth/login`: autentica y emite JWT.
 - `GET /api/v1/users/me`: devuelve el perfil asociado al subject del token.
+- `GET /api/v1/users/students`: lista estudiantes para psicólogos autenticados; otros roles reciben 403.
 
 Materiales implementados:
 
@@ -58,7 +59,7 @@ Materiales implementados:
 
 Evaluaciones implementadas:
 
-- `POST /api/v1/assignments`: crea una asignación; requiere psicólogo.
+- `POST /api/v1/assignments`: crea una asignación; requiere psicólogo y valida `studentId` contra Identity Service.
 - `GET /api/v1/assignments`: lista asignaciones según el rol autenticado.
 - `GET /api/v1/assignments/{id}`: consulta una asignación si el usuario es dueño.
 - `POST /api/v1/assignments/redeem`: canjea un código como estudiante autenticado.
@@ -86,4 +87,24 @@ $maven="$env:USERPROFILE\.maven\apache-maven-3.9.15\bin\mvn.cmd"
 
 ## Migración SQLite
 
-La app Android y SQLite permanecen intactas durante esta etapa. La base local se conserva; no se importan registros ni se cambia Android a una fuente remota hasta definir y probar una migración que maneje asignaciones históricas sin `estudiante_id` y la ausencia del psicólogo responsable en registros antiguos.
+La base SQLite original y Android se conservan intactos. Los registros históricos importados se guardan en tablas de archivo, con `student_id` y `psychologist_id` sin asignar; no se exponen como asignaciones activas ni se pueden canjear por estudiantes. Las cuentas SQLite se omiten, por lo que sus hashes no se migran.
+
+### Importador offline
+
+El módulo `sqlite-migration` lee SQLite en modo de solo lectura y **nunca importa la tabla `usuarios`**. Copia instrumentos a `materials-service` y conserva la trazabilidad y, si se autoriza explícitamente, las evaluaciones seleccionadas en tablas `legacy_*` del H2 de evaluación. Esas tablas históricas no se exponen en la API de asignaciones ni se atribuyen a una cuenta.
+
+1. Crea una copia separada del archivo SQLite con `migration-copy` o `.copy.` en el nombre. Conserva el original sin cambios.
+2. Deja que Materials y Evaluation creen sus bases H2; luego detén esos dos servicios antes de ejecutar el importador, porque este abre directamente los archivos. Identity no necesita detenerse ni se modifica.
+3. Desde la raíz del backend, ejecuta primero un dry run:
+
+```powershell
+mvn -pl sqlite-migration exec:java "-Dexec.args=--source-copy=$env:USERPROFILE\.copilot\session-state\<sesion>\files\psicoevalua-migration-copy.db --materials-url=jdbc:h2:file:.\materials-service\data\materials-db --evaluation-url=jdbc:h2:file:.\evaluation-service\data\evaluation-db"
+```
+
+El dry run informa conteos SQLite y H2 sin insertar filas. Debe ejecutarse con `materials-service` y `evaluation-service` detenidos para liberar sus archivos H2. Sin variables de entorno, el importador se conecta como `sa` con contraseña vacía; para otras credenciales lee `MATERIALS_DB_USERNAME`, `MATERIALS_DB_PASSWORD`, `EVALUATION_DB_USERNAME` y `EVALUATION_DB_PASSWORD` del entorno sin mostrarlas. No definas las variables de contraseña si están vacías.
+
+Solo después de revisar los conteos y el modo, añade `--historical-mode=skip|archive --apply`. El importador crea respaldos H2 en `data/migration-backups` por defecto (o en `--backup-dir`), detecta conflictos antes de escribir, omite registros idénticos ya importados y muestra conteos posteriores. Si una ejecución se interrumpe entre las dos bases H2, se puede repetir tras revisar el informe; los registros idénticos no se duplican.
+
+La importación sobre una copia de solo lectura se completó: se omitieron 2 usuarios y se copiaron 5 instrumentos, 5 evaluaciones a `legacy_assignment_archive` y 1 traza a `legacy_traceability_archive`. H2 quedó con 0 asignaciones activas; un dry run posterior confirmó 0 inserciones adicionales.
+
+El cliente Android ahora configura Retrofit contra `http://10.0.2.2:8080/` en la variante debug, almacena el JWT cifrado con una clave de Android Keystore y usa SQLite como modo local cuando el servidor no está configurado o no hay conexión al iniciar sesión. No cambia a SQLite automáticamente ante errores HTTP ni mezcla identidades de una sesión remota. Los historiales archivados siguen siendo locales/privados; no existe un endpoint remoto para consultarlos o reasignarlos. La conexión autenticada en el emulador y las pruebas integrales todavía están pendientes.

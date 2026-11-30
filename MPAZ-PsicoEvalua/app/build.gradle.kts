@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val emulatorApiBaseUrl = providers.gradleProperty("psicoevaluaApiBaseUrl")
+    .orElse("http://10.0.2.2:8080/")
+    .get()
+val releaseApiBaseUrl = providers.gradleProperty("psicoevaluaReleaseApiBaseUrl")
+    .orElse("")
+    .get()
+
 android {
     namespace = "cl.duoc.psicoevalua"
     compileSdk = 34
@@ -14,11 +21,18 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "API_BASE_URL", "\"$emulatorApiBaseUrl\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+        }
         release {
             isMinifyEnabled = false
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
         }
     }
     compileOptions {
@@ -63,13 +77,10 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-val backendBaseUrl = providers.gradleProperty("psicoevaluaApiBaseUrl").orNull.orEmpty()
-android.defaultConfig {
-    buildConfigField("String", "API_BASE_URL", "\"$backendBaseUrl\"")
-}

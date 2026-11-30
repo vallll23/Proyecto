@@ -10,6 +10,7 @@ import cl.duoc.psicoevalua.domain.model.Usuario
 interface AuthRepository {
     suspend fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro
     suspend fun autenticar(correo: String, clave: String): Usuario?
+    suspend fun restaurarSesion(): Usuario?
     suspend fun obtenerEstudiantes(): List<Usuario>
     fun cerrarSesion()
 }

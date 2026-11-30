@@ -27,6 +27,8 @@ class LocalPsicoEvaluaRepository(
     override suspend fun autenticar(correo: String, clave: String) =
         io { sqlite.autenticar(correo, clave) }
 
+    override suspend fun restaurarSesion(): Usuario? = null
+
     override suspend fun obtenerEstudiantes() = io { sqlite.obtenerEstudiantes() }
 
     override suspend fun obtenerInstrumentos() = io { sqlite.obtenerInstrumentos() }

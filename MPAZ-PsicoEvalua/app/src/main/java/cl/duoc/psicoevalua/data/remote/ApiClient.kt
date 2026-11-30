@@ -46,6 +46,7 @@ sealed interface ApiResult<out T> {
     ) : ApiResult<Nothing>
     data class EmptyBodyFailure(val status: Int) : ApiResult<Nothing>
     data class NetworkFailure(val cause: IOException) : ApiResult<Nothing>
+    data class InvalidResponseFailure(val cause: Exception) : ApiResult<Nothing>
 }
 
 private val apiErrorJsonParser = Gson()
@@ -110,4 +111,8 @@ suspend fun <T : Any> executeApiCall(call: suspend () -> Response<T>): ApiResult
         }
     } catch (error: IOException) {
         ApiResult.NetworkFailure(error)
+    } catch (error: JsonParseException) {
+        ApiResult.InvalidResponseFailure(error)
+    } catch (error: IllegalStateException) {
+        ApiResult.InvalidResponseFailure(error)
     }

@@ -1,13 +1,18 @@
 package cl.duoc.psicoevalua.ui
 
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import cl.duoc.psicoevalua.MainActivity
+import androidx.test.platform.app.InstrumentationRegistry
+import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
+import cl.duoc.psicoevalua.ui.theme.PsicoEvaluaTheme
+import java.util.UUID
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +20,28 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AuthenticatedProfileNavigationTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = createComposeRule()
+
+    private lateinit var repository: LocalPsicoEvaluaRepository
+    private lateinit var databaseName: String
+
+    @Before
+    fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        databaseName = "profile-${UUID.randomUUID()}.db"
+        repository = LocalPsicoEvaluaRepository(context, databaseName)
+        composeRule.setContent {
+            PsicoEvaluaTheme {
+                AppNav(repositoryOverride = repository)
+            }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        repository.close()
+        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(databaseName)
+    }
 
     @Test
     fun studentCanOpenOwnProfileAndLogoutClearsPrivateBackStack() {

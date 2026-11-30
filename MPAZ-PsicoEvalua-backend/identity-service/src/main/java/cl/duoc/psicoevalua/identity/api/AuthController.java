@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Identidad", description = "Registro e inicio de sesión de PsicoEvalua")
@@ -46,5 +48,11 @@ public class AuthController {
     @Operation(summary = "Consultar el perfil asociado al token")
     public ProfileResponse profile(@AuthenticationPrincipal Jwt jwt) {
         return authService.profile(Long.parseLong(jwt.getSubject()));
+    }
+
+    @GetMapping("/users/students")
+    @Operation(summary = "Listar cuentas de estudiantes para asignaciones")
+    public List<ProfileResponse> students() {
+        return authService.students();
     }
 }

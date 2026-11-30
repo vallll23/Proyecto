@@ -28,6 +28,18 @@ public class ApiExceptionHandler {
         return new ApiError(Instant.now(), 404, "CODE_NOT_FOUND", exception.getMessage(), Map.of());
     }
 
+    @ExceptionHandler(EvaluationExceptions.StudentNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ApiError studentNotFound(EvaluationExceptions.StudentNotFoundException exception) {
+        return new ApiError(Instant.now(), 404, "STUDENT_NOT_FOUND", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(EvaluationExceptions.IdentityServiceException.class)
+    @ResponseStatus(HttpStatus.BAD_GATEWAY)
+    public ApiError identityServiceUnavailable(EvaluationExceptions.IdentityServiceException exception) {
+        return new ApiError(Instant.now(), 502, "IDENTITY_SERVICE_UNAVAILABLE", exception.getMessage(), Map.of());
+    }
+
     @ExceptionHandler(EvaluationExceptions.AssignmentOwnershipException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public ApiError ownership(EvaluationExceptions.AssignmentOwnershipException exception) {

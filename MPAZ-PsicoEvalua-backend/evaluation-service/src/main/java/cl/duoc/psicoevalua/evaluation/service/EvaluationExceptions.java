@@ -26,4 +26,12 @@ public final class EvaluationExceptions {
     public static class InstrumentServiceException extends RuntimeException {
         public InstrumentServiceException() { super("No se pudo consultar el instrumento asociado."); }
     }
+
+    public static class StudentNotFoundException extends RuntimeException {
+        public StudentNotFoundException() { super("El estudiante seleccionado no existe o no está disponible."); }
+    }
+
+    public static class IdentityServiceException extends RuntimeException {
+        public IdentityServiceException() { super("No se pudo validar la cuenta del estudiante."); }
+    }
 }

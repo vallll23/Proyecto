@@ -1,6 +1,8 @@
 package cl.duoc.psicoevalua.identity;
 
 import cl.duoc.psicoevalua.identity.repository.UserAccountRepository;
+import cl.duoc.psicoevalua.identity.domain.UserAccount;
+import cl.duoc.psicoevalua.identity.domain.UserRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,6 +97,29 @@ class AuthApiIntegrationTest {
     }
 
     @Test
+    void studentsListIsRestrictedToPsychologists() throws Exception {
+        registerStudent();
+        String studentToken = loginToken(EMAIL, PASSWORD);
+
+        mockMvc.perform(get("/api/v1/users/students")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        users.save(new UserAccount(
+                "Psychologist One",
+                "psychologist@example.test",
+                passwordEncoder.encode(PASSWORD),
+                UserRole.PSYCHOLOGIST));
+        String psychologistToken = loginToken("psychologist@example.test", PASSWORD);
+
+        mockMvc.perform(get("/api/v1/users/students")
+                        .header("Authorization", "Bearer " + psychologistToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").value(EMAIL))
+                .andExpect(jsonPath("$[0].role").value("STUDENT"));
+    }
+
+    @Test
     void loginUsesGenericErrorForUnknownAccountOrWrongPassword() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -112,5 +137,21 @@ class AuthApiIntegrationTest {
                                 {"name":"Student One","email":"student@example.test","password":"securePass123"}
                                 """))
                 .andExpect(status().isCreated());
+    }
+
+    private String loginToken(String email, String password) throws Exception {
+        String response = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s"}
+                                """.formatted(email, password)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("\"accessToken\":\"([^\"]+)\"").matcher(response);
+        assertThat(matcher.find()).isTrue();
+        return matcher.group(1);
     }
 }

@@ -72,4 +72,19 @@ class AssignmentDomainIntegrationTest {
         assertThat(assignment.submit(10L, List.of(1, 2))).isFalse();
         assertThat(assignment.getStatus()).isEqualTo(AssignmentStatus.EN_DESARROLLO);
     }
+
+    @Test
+    void historicalUnassignedEvaluationCanBePersistedWithoutAssigningItToAStudent() {
+        Assignment assignment = new Assignment(
+                "PSI-HISTORY1", null, "Alumno histórico", "5.º básico", 20L, 30L,
+                List.of("Pregunta uno"), List.of("No", "Sí"));
+
+        Assignment saved = assignments.saveAndFlush(assignment);
+
+        assertThat(assignments.findById(saved.getId()).orElseThrow().getStudentId()).isNull();
+        assertThat(saved.start(10L)).isFalse();
+        assertThat(saved.submit(10L, List.of(1))).isFalse();
+        assertThat(saved.getStatus()).isEqualTo(AssignmentStatus.PENDIENTE);
+        assertThat(saved.getStudentId()).isNull();
+    }
 }

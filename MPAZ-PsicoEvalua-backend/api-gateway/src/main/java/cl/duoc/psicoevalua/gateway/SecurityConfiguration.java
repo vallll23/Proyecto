@@ -42,7 +42,11 @@ public class SecurityConfiguration {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers("/api/v1/auth/**", "/actuator/health/**", "/actuator/info").permitAll()
-                        .pathMatchers("/api/v1/users/me", "/api/v1/materials/**", "/api/v1/assignments/**")
+                        .pathMatchers(
+                                "/api/v1/users/me",
+                                "/api/v1/users/students",
+                                "/api/v1/materials/**",
+                                "/api/v1/assignments/**")
                         .authenticated()
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> {}))

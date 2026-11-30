@@ -59,6 +59,8 @@ data class CreateAssignmentRequestDto(
 data class RedeemCodeRequestDto(val code: String)
 data class SubmitResponsesRequestDto(val responses: List<Int>)
 data class ObservationRequestDto(val observation: String, val markReviewed: Boolean)
+data class TraceEventRequestDto(val action: String)
+data class TraceEventResponseDto(val eventTime: String, val username: String, val action: String)
 data class AssignmentResponseDto(
     val id: Long,
     val code: String,
@@ -110,6 +112,12 @@ interface MaterialsApi {
 }
 
 interface EvaluationsApi {
+    @POST("api/v1/assignments/audit")
+    suspend fun recordTrace(@Body request: TraceEventRequestDto): Response<TraceEventResponseDto>
+
+    @GET("api/v1/assignments/audit")
+    suspend fun listTraceability(): Response<List<TraceEventResponseDto>>
+
     @POST("api/v1/assignments")
     suspend fun createAssignment(@Body request: CreateAssignmentRequestDto): Response<AssignmentResponseDto>
 

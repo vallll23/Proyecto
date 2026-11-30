@@ -16,11 +16,13 @@ Implementado: `identity-service` con cuentas de estudiante, autenticación BCryp
 
 Implementado: `materials-service` con persistencia H2 independiente, consulta y modificación de instrumentos por psicólogo, lectura por psicólogo y estudiante, validaciones, Actuator, OpenAPI y pruebas.
 
-Implementado: `evaluation-service` con persistencia H2 independiente, asignaciones, códigos, estados, respuestas, observaciones y revisión. La creación de asignaciones valida el ID contra `identity-service` usando el JWT del psicólogo y toma el nombre desde la cuenta autenticada.
+Implementado: `evaluation-service` con persistencia H2 independiente, asignaciones, códigos, estados, respuestas, observaciones, revisión y trazabilidad. La creación de asignaciones valida el ID contra `identity-service` usando el JWT del psicólogo y toma el nombre desde la cuenta autenticada.
 
 Implementado: `api-gateway` en el puerto 8080 con rutas hacia los tres servicios.
 
-No implementado todavía: importación completa de SQLite al backend y sustitución total de los repositorios locales en Android.
+Importación aplicada sobre una copia de solo lectura: 5 instrumentos, 5 evaluaciones archivadas con `student_id = NULL` y 1 traza; no se importaron cuentas de usuario y quedaron 0 asignaciones activas.
+
+Android usa el backend como almacenamiento activo y no recurre a SQLite cuando el servidor no está disponible. La base SQLite del dispositivo se conserva intacta como respaldo. La variante debug usa `http://10.0.2.2:8080/`; release requiere configurar `psicoevaluaReleaseApiBaseUrl`.
 
 ## Ejecutar identity-service
 
@@ -65,6 +67,8 @@ Evaluaciones implementadas:
 - `POST /api/v1/assignments/redeem`: canjea un código como estudiante autenticado.
 - `POST /api/v1/assignments/{id}/responses`: registra respuestas y finaliza.
 - `POST /api/v1/assignments/{id}/observation`: guarda observación y revisión.
+- `GET /api/v1/assignments/audit`: consulta trazabilidad; requiere psicólogo autenticado.
+- `POST /api/v1/assignments/audit`: registra trazabilidad usando la identidad del JWT.
 
 ## Ejecutar los servicios
 
@@ -91,7 +95,7 @@ La base SQLite original y Android se conservan intactos. Los registros históric
 
 ### Importador offline
 
-El módulo `sqlite-migration` lee SQLite en modo de solo lectura y **nunca importa la tabla `usuarios`**. Copia instrumentos a `materials-service` y conserva la trazabilidad y, si se autoriza explícitamente, las evaluaciones seleccionadas en tablas `legacy_*` del H2 de evaluación. Esas tablas históricas no se exponen en la API de asignaciones ni se atribuyen a una cuenta.
+El módulo `sqlite-migration` lee SQLite en modo de solo lectura y **nunca importa la tabla `usuarios`**. Copia instrumentos a `materials-service` y conserva la trazabilidad y, si se autoriza explícitamente, las evaluaciones seleccionadas en tablas `legacy_*` del H2 de evaluación. Las evaluaciones archivadas no se exponen como asignaciones activas ni se atribuyen a una cuenta; la trazabilidad archivada solo se consulta mediante el endpoint protegido para psicólogos.
 
 1. Crea una copia separada del archivo SQLite con `migration-copy` o `.copy.` en el nombre. Conserva el original sin cambios.
 2. Deja que Materials y Evaluation creen sus bases H2; luego detén esos dos servicios antes de ejecutar el importador, porque este abre directamente los archivos. Identity no necesita detenerse ni se modifica.
@@ -107,4 +111,4 @@ Solo después de revisar los conteos y el modo, añade `--historical-mode=skip|a
 
 La importación sobre una copia de solo lectura se completó: se omitieron 2 usuarios y se copiaron 5 instrumentos, 5 evaluaciones a `legacy_assignment_archive` y 1 traza a `legacy_traceability_archive`. H2 quedó con 0 asignaciones activas; un dry run posterior confirmó 0 inserciones adicionales.
 
-El cliente Android ahora configura Retrofit contra `http://10.0.2.2:8080/` en la variante debug, almacena el JWT cifrado con una clave de Android Keystore y usa SQLite como modo local cuando el servidor no está configurado o no hay conexión al iniciar sesión. No cambia a SQLite automáticamente ante errores HTTP ni mezcla identidades de una sesión remota. Los historiales archivados siguen siendo locales/privados; no existe un endpoint remoto para consultarlos o reasignarlos. La conexión autenticada en el emulador y las pruebas integrales todavía están pendientes.
+El cliente Android configura Retrofit contra `http://10.0.2.2:8080/` en la variante debug y almacena el JWT cifrado con una clave de Android Keystore. En la app principal, SQLite queda como respaldo intacto y no se usa como fallback de autenticación ni de operaciones. Las asignaciones, materiales y trazabilidad activa se guardan en H2; los historiales importados siguen archivados y sin asignación.

@@ -25,7 +25,6 @@ import androidx.navigation.navArgument
 import cl.duoc.psicoevalua.BuildConfig
 import cl.duoc.psicoevalua.data.remote.ApiClient
 import cl.duoc.psicoevalua.data.remote.EncryptedSessionTokenStore
-import cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository
 import cl.duoc.psicoevalua.data.remote.RemotePsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
@@ -96,9 +95,10 @@ fun AppNav(repositoryOverride: PsicoEvaluaRepository? = null) {
                 ApiClient.create(it, tokenStore)
             }
             RemotePsicoEvaluaRepository(
-                local = LocalPsicoEvaluaRepository(contexto.applicationContext),
+                local = null,
                 services = apiServices,
-                tokenStore = tokenStore
+                tokenStore = tokenStore,
+                allowLocalFallback = false
             )
         }
     }

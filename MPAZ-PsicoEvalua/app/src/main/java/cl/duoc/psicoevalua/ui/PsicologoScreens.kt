@@ -609,8 +609,10 @@ fun CrearAplicacionScreen(
     var curso by rememberSaveable { mutableStateOf("") }
     var seleccionado by rememberSaveable { mutableIntStateOf(instrumentoInicial) }
     var expandido by remember { mutableStateOf(false) }
+    var cursoExpandido by remember { mutableStateOf(false) }
     var selectorEstudianteExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
+    val cursos = remember { (1..8).map { "$it° Básico" } }
 
     val studentsLoad = rememberRepositoryLoad(Unit, emptyList<Usuario>()) {
         authRepository.obtenerEstudiantes()
@@ -626,7 +628,7 @@ fun CrearAplicacionScreen(
     val scope = rememberCoroutineScope()
 
     val errEst = if (intento && estudianteSeleccionado == null) "Selecciona una cuenta de estudiante." else null
-    val errCurso = if (intento && curso.isBlank()) "Ingresa un curso." else null
+    val errCurso = if (intento && curso.isBlank()) "Selecciona un curso." else null
     val errInst = if (intento && instrumentoSel == null) "Selecciona un instrumento." else null
 
     PantallaBase(titulo = "Nueva aplicación", onVolver = onVolver) { pad ->
@@ -684,7 +686,40 @@ fun CrearAplicacionScreen(
                 }
             }
             Aparecer(2) {
-                CampoTexto(curso, { curso = it }, "Curso", error = errCurso)
+                ExposedDropdownMenuBox(
+                    expanded = cursoExpandido,
+                    onExpandedChange = { cursoExpandido = it }
+                ) {
+                    OutlinedTextField(
+                        value = curso,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Curso") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = cursoExpandido)
+                        },
+                        isError = errCurso != null,
+                        supportingText = errCurso?.let { error -> ({ Text(error) }) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = cursoExpandido,
+                        onDismissRequest = { cursoExpandido = false }
+                    ) {
+                        cursos.forEach { opcion ->
+                            DropdownMenuItem(
+                                text = { Text(opcion) },
+                                onClick = {
+                                    curso = opcion
+                                    cursoExpandido = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
             Aparecer(3) {
                 instrumentsLoad.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

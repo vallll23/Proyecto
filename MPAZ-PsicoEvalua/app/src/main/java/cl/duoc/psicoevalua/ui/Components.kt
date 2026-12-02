@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.AlertDialog
@@ -82,9 +84,27 @@ import androidx.compose.material.icons.automirrored.filled.List
 import cl.duoc.psicoevalua.domain.model.EstadoAplicacion
 import cl.duoc.psicoevalua.domain.model.EstadoInstrumento
 import cl.duoc.psicoevalua.domain.model.Rol
+import cl.duoc.psicoevalua.ui.theme.LocalAlternarTema
+import cl.duoc.psicoevalua.ui.theme.LocalModoOscuro
 import kotlinx.coroutines.delay
 
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)
+
+@Composable
+fun BotonTema(
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val modoOscuro = LocalModoOscuro.current
+    val alternarTema = LocalAlternarTema.current
+    IconButton(onClick = alternarTema, modifier = modifier) {
+        Icon(
+            imageVector = if (modoOscuro) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+            contentDescription = if (modoOscuro) "Activar modo claro" else "Activar modo oscuro",
+            tint = tint
+        )
+    }
+}
 
 @Composable
 fun BarraNavegacionInferior(
@@ -188,6 +208,17 @@ fun PantallaBase(
     acciones: @Composable RowScope.() -> Unit = {},
     contenido: @Composable (PaddingValues) -> Unit
 ) {
+    val modoOscuro = LocalModoOscuro.current
+    val colorBarra = if (modoOscuro) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val colorContenidoBarra = if (modoOscuro) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        Color.White
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -199,12 +230,15 @@ fun PantallaBase(
                         }
                     }
                 },
-                actions = acciones,
+                actions = {
+                    acciones()
+                    BotonTema(tint = colorContenidoBarra)
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White,
-                    actionIconContentColor = Color.White
+                    containerColor = colorBarra,
+                    titleContentColor = colorContenidoBarra,
+                    navigationIconContentColor = colorContenidoBarra,
+                    actionIconContentColor = colorContenidoBarra
                 )
             )
         },
@@ -375,7 +409,7 @@ fun TarjetaAccion(
             .height(140.dp)
             .scale(escala),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Column(

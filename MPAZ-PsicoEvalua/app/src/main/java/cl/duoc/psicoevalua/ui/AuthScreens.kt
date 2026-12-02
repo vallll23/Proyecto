@@ -193,6 +193,12 @@ fun LoginScreen(
             .fillMaxSize()
             .background(GradientePrincipal)
     ) {
+        BotonTema(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(12.dp),
+            tint = Color.White
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -219,7 +225,7 @@ fun LoginScreen(
                         .fillMaxWidth()
                         .offset { androidx.compose.ui.unit.IntOffset(sacudida.value.roundToInt(), 0) },
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(8.dp)
                 ) {
                     Column(

@@ -245,7 +245,7 @@ fun CatalogoScreen(
                         Card(
                             onClick = { onAbrir(inst.id) },
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -339,7 +339,7 @@ fun DetalleInstrumentoScreen(
             Aparecer(1) {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp)) {

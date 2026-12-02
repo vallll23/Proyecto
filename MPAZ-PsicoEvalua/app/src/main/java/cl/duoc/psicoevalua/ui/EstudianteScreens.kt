@@ -425,7 +425,7 @@ fun EstCuestionarioScreen(
                     escala.forEachIndexed { idx, texto ->
                         val seleccionado = respuestas[i] == idx
                         val fondo by animateColorAsState(
-                            targetValue = if (seleccionado) MaterialTheme.colorScheme.primaryContainer else Color.White,
+                            targetValue = if (seleccionado) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             animationSpec = tween(250),
                             label = "fondoOpcion"
                         )

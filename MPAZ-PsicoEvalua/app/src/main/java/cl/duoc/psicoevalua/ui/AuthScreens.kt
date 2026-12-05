@@ -17,28 +17,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import cl.duoc.psicoevalua.domain.model.ResultadoRegistro
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.AuthRepository
+import cl.duoc.psicoevalua.domain.repository.EvaluationRepository
 import cl.duoc.psicoevalua.domain.repository.RepositoryException
 import cl.duoc.psicoevalua.ui.theme.GradientePrincipal
 import kotlinx.coroutines.Dispatchers
@@ -129,10 +140,16 @@ fun SplashScreen(onTerminar: () -> Unit) {
 @Composable
 fun LoginScreen(
     authRepository: AuthRepository,
+    evaluationRepository: EvaluationRepository,
     onExito: (Usuario) -> Unit,
     onIrRegistro: () -> Unit,
+    onIniciarCuestionarioCodigo: (Int) -> Unit,
     errorInicial: String? = null
 ) {
+    var codigoEstudiante by rememberSaveable { mutableStateOf("") }
+    var errorCodigo by remember { mutableStateOf<String?>(null) }
+    var verificandoCodigo by remember { mutableStateOf(false) }
+
     var correo by rememberSaveable { mutableStateOf("") }
     var clave by rememberSaveable { mutableStateOf("") }
     var verClave by remember { mutableStateOf(false) }
@@ -153,6 +170,34 @@ fun LoginScreen(
                 sacudida.animateTo(-14f, tween(50))
             }
             sacudida.animateTo(0f, tween(50))
+        }
+    }
+
+    fun validarEIngresarCodigo() {
+        if (codigoEstudiante.isBlank()) {
+            errorCodigo = "Ingresa el código entregado por tu psicólogo."
+        } else if (!verificandoCodigo) {
+            verificandoCodigo = true
+            errorCodigo = null
+            scope.launch {
+                when (val operation = executeRepositoryOperation {
+                    evaluationRepository.buscarAplicacionPorCodigo(codigoEstudiante.trim())
+                }) {
+                    is RepositoryOperationResult.Success -> {
+                        verificandoCodigo = false
+                        val app = operation.value
+                        if (app != null) {
+                            onIniciarCuestionarioCodigo(app.id)
+                        } else {
+                            errorCodigo = "Código no encontrado. Solicítalo a tu psicólogo."
+                        }
+                    }
+                    is RepositoryOperationResult.Failure -> {
+                        verificandoCodigo = false
+                        errorCodigo = operation.message
+                    }
+                }
+            }
         }
     }
 
@@ -217,8 +262,9 @@ fun LoginScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
+            // 1. SECCIÓN PSICÓLOGO (ARRIBA)
             Aparecer(2) {
                 Card(
                     modifier = Modifier
@@ -230,17 +276,17 @@ fun LoginScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "Iniciar sesión",
+                            "Acceso Psicólogo PIE",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         CampoTexto(
                             valor = correo,
                             alCambiar = { correo = it; error = null },
-                            etiqueta = "Correo",
+                            etiqueta = "Correo psicólogo",
                             icono = Icons.Filled.Email,
                             teclado = KeyboardOptions(keyboardType = KeyboardType.Email)
                         )
@@ -268,16 +314,65 @@ fun LoginScreen(
                             )
                         }
                         BotonPrincipal(
-                            texto = "Ingresar",
+                            texto = "Ingresar al Panel",
                             onClick = { iniciarSesion() },
                             icono = Icons.AutoMirrored.Filled.Login,
                             cargando = cargando
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 2. SECCIÓN ESTUDIANTES: INGRESO CON CÓDIGO DE CUESTIONARIO (ABAJO)
+            Aparecer(3) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.95f)),
+                    elevation = CardDefaults.cardElevation(4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Ingreso Estudiantes",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            "Ingresa el código entregado por tu psicólogo para iniciar tu cuestionario.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
+                        CampoTexto(
+                            valor = codigoEstudiante,
+                            alCambiar = {
+                                codigoEstudiante = it.uppercase()
+                                errorCodigo = null
+                            },
+                            etiqueta = "Código de evaluación (ej. PSI-1001)",
+                            icono = Icons.Filled.Key,
+                            error = errorCodigo,
+                            teclado = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
+                        )
+                        BotonPrincipal(
+                            texto = "Iniciar Cuestionario",
+                            onClick = { validarEIngresarCodigo() },
+                            icono = Icons.AutoMirrored.Filled.ArrowForward,
+                            cargando = verificandoCodigo
                         )
                         TextButton(
                             onClick = onIrRegistro,
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
-                            Text("¿No tienes cuenta? Regístrate")
+                            Text("¿No estás registrado? Regístrate en tu curso")
                         }
                     }
                 }
@@ -295,38 +390,31 @@ fun RegistroScreen(
     onRegistrado: () -> Unit
 ) {
     var nombre by rememberSaveable { mutableStateOf("") }
-    var correo by rememberSaveable { mutableStateOf("") }
-    var clave by rememberSaveable { mutableStateOf("") }
-    var confirmar by rememberSaveable { mutableStateOf("") }
-    var verClave by remember { mutableStateOf(false) }
+    var curso by rememberSaveable { mutableStateOf("") }
+    var cursoExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
     var errorGeneral by remember { mutableStateOf<String?>(null) }
     var cargando by remember { mutableStateOf(false) }
     var exito by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val errNombre = if (intento && nombre.isBlank()) "Ingresa un nombre." else null
-    val errCorreo = if (intento) {
-        if (correo.isBlank()) "Ingresa un correo."
-        else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(correo.trim()).matches()) "Ingresa un correo válido."
-        else null
-    } else null
-    val errClave = if (intento && clave.length < 6) "Mínimo 6 caracteres." else null
-    val errConfirmar = if (intento && confirmar != clave) "Las contraseñas no coinciden." else null
+    val cursosDisponibles = LISTA_CURSOS
+
+    val errNombre = if (intento && nombre.isBlank()) "Ingresa tu nombre." else null
+    val errCurso = if (intento && curso.isBlank()) "Selecciona tu curso." else null
 
     fun registrar() {
         intento = true
         errorGeneral = null
-        val valido = errNombre == null && errCorreo == null && errClave == null && errConfirmar == null &&
-            nombre.isNotBlank() &&
-            android.util.Patterns.EMAIL_ADDRESS.matcher(correo.trim()).matches() &&
-            clave.length >= 6 && confirmar == clave
+        val valido = errNombre == null && errCurso == null && nombre.isNotBlank() && curso.isNotBlank()
         if (valido) {
             cargando = true
+            val correoAuto = "estudiante_${System.currentTimeMillis()}@mpaz.cl"
+            val claveAuto = "123456"
             scope.launch {
                 try {
                     val resultado = withContext(Dispatchers.IO) {
-                        authRepository.registrarEstudiante(nombre, correo, clave)
+                        authRepository.registrarEstudiante(nombre, correoAuto, claveAuto, curso)
                     }
                     cargando = false
                     when (resultado) {
@@ -341,64 +429,89 @@ fun RegistroScreen(
         }
     }
 
-    PantallaBase(titulo = "Crear cuenta", onVolver = onVolver) { pad ->
+    PantallaBase(titulo = "Registro de Estudiante", onVolver = onVolver) { pad ->
         Column(
             modifier = Modifier
                 .padding(pad)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Aparecer(0) {
                 Text(
-                    "Regístrate con datos. No uses RUT ni información real de estudiantes.",
+                    "Ingresa tu nombre completo y curso para quedar registrado en el sistema.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
             }
             Aparecer(1) {
-                CampoTexto(nombre, { nombre = it }, "Nombre", icono = Icons.Filled.Person, error = errNombre)
+                CampoTexto(nombre, { nombre = it }, "Nombre completo", icono = Icons.Filled.Person, error = errNombre)
             }
             Aparecer(2) {
-                CampoTexto(
-                    correo, { correo = it }, "Correo", icono = Icons.Filled.Email, error = errCorreo,
-                    teclado = KeyboardOptions(keyboardType = KeyboardType.Email)
-                )
-            }
-            Aparecer(3) {
-                CampoTexto(
-                    clave, { clave = it }, "Contraseña", icono = Icons.Filled.Lock, error = errClave,
-                    teclado = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visual = if (verClave) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailing = {
-                        IconButton(onClick = { verClave = !verClave }) {
-                            Icon(
-                                if (verClave) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = "Mostrar u ocultar contraseña"
+                ExposedDropdownMenuBox(
+                    expanded = cursoExpandido,
+                    onExpandedChange = { cursoExpandido = it }
+                ) {
+                    OutlinedTextField(
+                        value = curso,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Curso") },
+                        leadingIcon = { Icon(Icons.Filled.School, contentDescription = null) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = cursoExpandido) },
+                        isError = errCurso != null,
+                        supportingText = errCurso?.let { error -> ({ Text(error) }) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = cursoExpandido,
+                        onDismissRequest = { cursoExpandido = false }
+                    ) {
+                        cursosDisponibles.forEach { opcion ->
+                            DropdownMenuItem(
+                                text = { Text(opcion) },
+                                onClick = {
+                                    curso = opcion
+                                    cursoExpandido = false
+                                }
                             )
                         }
                     }
-                )
+                }
             }
-            Aparecer(4) {
-                CampoTexto(
-                    confirmar, { confirmar = it }, "Confirmar contraseña", icono = Icons.Filled.Lock,
-                    error = errConfirmar,
-                    teclado = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visual = if (verClave) VisualTransformation.None else PasswordVisualTransformation()
-                )
+            Aparecer(3) {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "No necesitas correo ni contraseña. Accederás a tus cuestionarios directamente con el código que te entregue tu psicólogo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
             }
-            Text(
-                "El registro crea una cuenta de estudiante. Las cuentas de psicólogo son aprovisionadas por la institución.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
             AnimatedVisibility(visible = errorGeneral != null) {
                 Text(errorGeneral ?: "", color = MaterialTheme.colorScheme.error)
             }
-            Aparecer(5) {
+            Aparecer(4) {
                 BotonPrincipal(
-                    texto = "Crear cuenta",
+                    texto = "Registrarme en mi curso",
                     onClick = { registrar() },
                     icono = Icons.Filled.PersonAdd,
                     cargando = cargando
@@ -410,9 +523,10 @@ fun RegistroScreen(
     if (exito) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Usuario creado exitosamente") },
+            title = { Text("¡Registro Exitoso!") },
+            text = { Text("Quedaste registrado en $curso. Tu psicólogo te entregará el código para iniciar tu cuestionario.") },
             confirmButton = {
-                TextButton(onClick = onRegistrado) { Text("Ir a iniciar sesión") }
+                TextButton(onClick = onRegistrado) { Text("Entendido") }
             }
         )
     }

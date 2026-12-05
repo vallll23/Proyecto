@@ -21,8 +21,8 @@ class LocalPsicoEvaluaRepository(
 
     fun close() = sqlite.close()
 
-    override suspend fun registrarEstudiante(nombre: String, correo: String, clave: String) =
-        io { sqlite.registrarEstudiante(nombre, correo, clave) }
+    override suspend fun registrarEstudiante(nombre: String, correo: String, clave: String, curso: String) =
+        io { sqlite.registrarEstudiante(nombre, correo, clave, curso) }
 
     override suspend fun autenticar(correo: String, clave: String) =
         io { sqlite.autenticar(correo, clave) }
@@ -45,8 +45,9 @@ class LocalPsicoEvaluaRepository(
         estudiante: Usuario,
         curso: String,
         instrumentoId: Int,
-        correoPsicologo: String
-    ) = io { sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo) }
+        correoPsicologo: String,
+        codigoForzado: String?
+    ) = io { sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo, codigoForzado) }
 
     override suspend fun buscarAplicacionPorCodigo(codigo: String) =
         io { sqlite.buscarAplicacionPorCodigo(codigo) }

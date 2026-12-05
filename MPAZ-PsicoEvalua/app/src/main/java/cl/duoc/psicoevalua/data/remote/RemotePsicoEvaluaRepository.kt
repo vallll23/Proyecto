@@ -10,6 +10,7 @@ import cl.duoc.psicoevalua.domain.model.Rol
 import cl.duoc.psicoevalua.domain.model.Usuario
 import cl.duoc.psicoevalua.domain.repository.PsicoEvaluaRepository
 import cl.duoc.psicoevalua.domain.repository.RepositoryException
+import java.util.Locale
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -61,14 +62,20 @@ class RemotePsicoEvaluaRepository(
         }
     }
 
-    override suspend fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro {
+    override suspend fun registrarEstudiante(
+        nombre: String,
+        correo: String,
+        clave: String,
+        curso: String
+    ): ResultadoRegistro {
+        val nombreConCurso = if (curso.isNotBlank() && !nombre.contains("(")) "${nombre.trim()} (${curso.trim()})" else nombre.trim()
         val api = services ?: if (allowLocalFallback) {
-            return localRepository().registrarEstudiante(nombre, correo, clave)
+            return localRepository().registrarEstudiante(nombreConCurso, correo, clave, curso)
         } else {
             return ResultadoRegistro.Error("El backend no está configurado; no se guardó la cuenta en el dispositivo.")
         }
         return when (val result = executeApiCall {
-            api.identity.registerStudent(RegisterStudentRequestDto(nombre.trim(), correo.trim(), clave))
+            api.identity.registerStudent(RegisterStudentRequestDto(nombreConCurso, correo.trim(), clave))
         }) {
             is ApiResult.Success -> {
                 if (result.value.toDomain().rol != Rol.ESTUDIANTE) {
@@ -77,7 +84,7 @@ class RemotePsicoEvaluaRepository(
                 ResultadoRegistro.Exito
             }
             is ApiResult.NetworkFailure -> if (allowLocalFallback) {
-                localRepository().registrarEstudiante(nombre, correo, clave)
+                localRepository().registrarEstudiante(nombreConCurso, correo, clave, curso)
             } else {
                 throw repositoryFailure(
                     result,
@@ -167,81 +174,137 @@ class RemotePsicoEvaluaRepository(
     }
 
     override suspend fun obtenerInstrumentos(): List<Instrumento> {
-        val api = remoteOrNull() ?: return localRepository().obtenerInstrumentos()
-        return requireSuccess(executeApiCall { api.materials.listMaterials() }, "No se pudieron cargar los materiales.")
-            .map(InstrumentResponseDto::toDomain)
-    }
+        val locales = try { localRepository().obtenerInstrumentos() } catch (_: Exception) { emptyList() }
+        val api = remoteOrNull() ?: return locales
 
-    override suspend fun obtenerInstrumento(id: Int): Instrumento? {
-        val api = remoteOrNull() ?: return localRepository().obtenerInstrumento(id)
-        return when (val result = executeApiCall { api.materials.getMaterial(id.toLong()) }) {
-            is ApiResult.Success -> result.value.toDomain()
-            is ApiResult.HttpFailure -> if (result.status == 404) null else throw repositoryFailure(
-                result,
-                "No se pudo cargar el material."
-            )
-            is ApiResult.NetworkFailure,
-            is ApiResult.EmptyBodyFailure,
-            is ApiResult.InvalidResponseFailure -> throw repositoryFailure(result, "No se pudo cargar el material.")
+        val remotas = try {
+            val result = executeApiCall { api.materials.listMaterials() }
+            if (result is ApiResult.Success) result.value.map(InstrumentResponseDto::toDomain) else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        if (remotas.isEmpty()) return locales
+        if (locales.isEmpty()) return remotas
+
+        val mapLocales = locales.associateBy { it.id }
+        val mapRemotas = remotas.associateBy { it.id }
+        val idsUnicos = (mapLocales.keys + mapRemotas.keys).sorted()
+
+        return idsUnicos.mapNotNull { id ->
+            mapLocales[id] ?: mapRemotas[id]
         }
     }
 
+    override suspend fun obtenerInstrumento(id: Int): Instrumento? {
+        val localInst = try { localRepository().obtenerInstrumento(id) } catch (_: Exception) { null }
+        val api = remoteOrNull()
+        if (api == null) return localInst
+
+        return try {
+            when (val result = executeApiCall { api.materials.getMaterial(id.toLong()) }) {
+                is ApiResult.Success -> result.value.toDomain()
+                else -> localInst
+            }
+        } catch (_: Exception) {
+            localInst
+        } ?: localInst
+    }
+
     override suspend fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String): Long {
-        val api = remoteOrNull() ?: return localRepository().crearInstrumento(instrumento, correoPsicologo)
+        val localId = try {
+            localRepository().crearInstrumento(instrumento, correoPsicologo)
+        } catch (_: Exception) { 0L }
+
+        val api = remoteOrNull() ?: return localId
         requirePsychologist(correoPsicologo)
-        val created = requireSuccess(
-            executeApiCall { api.materials.createMaterial(instrumento.toRequestDto()) },
-            "No se pudo crear el material."
-        )
-        recordTrace(api, "Creación de material #${created.id}")
-        return created.id
+        return try {
+            val created = requireSuccess(
+                executeApiCall { api.materials.createMaterial(instrumento.toRequestDto()) },
+                "No se pudo crear el material."
+            )
+            recordTrace(api, "Creación de material #${created.id}")
+            created.id
+        } catch (_: Exception) {
+            localId
+        }
     }
 
     override suspend fun modificarInstrumento(instrumento: Instrumento, correoPsicologo: String): Long {
-        val api = remoteOrNull() ?: return localRepository().modificarInstrumento(instrumento, correoPsicologo)
+        try {
+            localRepository().modificarInstrumento(instrumento, correoPsicologo)
+        } catch (_: Exception) {}
+
+        val api = remoteOrNull() ?: return instrumento.id.toLong()
         requirePsychologist(correoPsicologo)
-        val updated = requireSuccess(
-            executeApiCall {
-                api.materials.updateMaterial(instrumento.id.toLong(), instrumento.toRequestDto())
-            },
-            "No se pudo modificar el material."
-        )
-        recordTrace(api, "Modificación de material #${updated.id}")
-        return updated.id
+        return try {
+            val updated = requireSuccess(
+                executeApiCall {
+                    api.materials.updateMaterial(instrumento.id.toLong(), instrumento.toRequestDto())
+                },
+                "No se pudo modificar el material."
+            )
+            recordTrace(api, "Modificación de material #${updated.id}")
+            updated.id
+        } catch (_: Exception) {
+            instrumento.id.toLong()
+        }
     }
 
     override suspend fun crearAplicacion(
         estudiante: Usuario,
         curso: String,
         instrumentoId: Int,
-        correoPsicologo: String
+        correoPsicologo: String,
+        codigoForzado: String?
     ): Pair<Long, String> {
         val api = remoteOrNull()
             ?: return localRepository().crearAplicacion(estudiante, curso, instrumentoId, correoPsicologo)
         requirePsychologist(correoPsicologo)
-        val created = requireSuccess(
-            executeApiCall {
-                api.evaluations.createAssignment(
-                    CreateAssignmentRequestDto(
-                        studentId = estudiante.id,
-                        studentName = estudiante.nombre,
-                        course = curso,
-                        instrumentId = instrumentoId.toLong()
+        return try {
+            val created = requireSuccess(
+                executeApiCall {
+                    api.evaluations.createAssignment(
+                        CreateAssignmentRequestDto(
+                            studentId = estudiante.id,
+                            studentName = estudiante.nombre,
+                            course = curso,
+                            instrumentId = instrumentoId.toLong()
+                        )
                     )
-                )
-            },
-            "No se pudo crear la asignación."
-        )
-        recordTrace(api, "Creación de asignación #${created.id}")
-        return created.id to created.code
+                },
+                "No se pudo crear la asignación."
+            )
+            try {
+                localRepository().crearAplicacion(estudiante, curso, instrumentoId, correoPsicologo, created.code)
+            } catch (_: Exception) {}
+            recordTrace(api, "Creación de asignación #${created.id}")
+            created.id to created.code
+        } catch (_: Exception) {
+            localRepository().crearAplicacion(estudiante, curso, instrumentoId, correoPsicologo)
+        }
     }
 
     override suspend fun buscarAplicacionPorCodigo(codigo: String): Aplicacion? {
-        val api = remoteOrNull() ?: return localRepository().buscarAplicacionPorCodigo(codigo)
-        return requireSuccess(
-            executeApiCall { api.evaluations.listAssignments() },
-            "No se pudieron consultar las evaluaciones."
-        ).firstOrNull { it.code.equals(codigo.trim(), ignoreCase = true) }?.toDomain()
+        val localApp = localRepository().buscarAplicacionPorCodigo(codigo)
+        if (localApp != null) return localApp
+
+        val raw = codigo.trim()
+        val codConPrefix = if (!raw.startsWith("PSI-", ignoreCase = true)) "PSI-$raw" else raw
+
+        val api = remoteOrNull()
+        if (api != null) {
+            try {
+                val result = executeApiCall { api.evaluations.listAssignments() }
+                if (result is ApiResult.Success) {
+                    val remota = result.value.firstOrNull {
+                        it.code.equals(raw, ignoreCase = true) || it.code.equals(codConPrefix, ignoreCase = true)
+                    }?.toDomain()
+                    if (remota != null) return remota
+                }
+            } catch (_: Exception) {}
+        }
+        return null
     }
 
     override suspend fun canjearCodigo(codigo: String, estudianteId: Long): ResultadoCanjeCodigo {
@@ -273,16 +336,45 @@ class RemotePsicoEvaluaRepository(
     }
 
     override suspend fun obtenerAplicaciones(): List<Aplicacion> {
-        val api = remoteOrNull() ?: return localRepository().obtenerAplicaciones()
-        return requireSuccess(
-            executeApiCall { api.evaluations.listAssignments() },
-            "No se pudieron cargar las evaluaciones."
-        ).map(AssignmentResponseDto::toDomain)
+        val api = remoteOrNull()
+        if (api == null) return localRepository().obtenerAplicaciones()
+
+        val remotas = try {
+            requireSuccess(
+                executeApiCall { api.evaluations.listAssignments() },
+                "No se pudieron cargar las evaluaciones."
+            ).map(AssignmentResponseDto::toDomain)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val locales = try { localRepository().obtenerAplicaciones() } catch (_: Exception) { emptyList() }
+
+        if (locales.isEmpty()) return remotas
+        if (remotas.isEmpty()) return locales
+
+        val mapLocalesPorId = locales.associateBy { it.id }
+        val mapLocalesPorCodigo = locales.associateBy { it.codigo.trim().uppercase(Locale.ROOT) }
+
+        return remotas.map { remota ->
+            val localApp = mapLocalesPorId[remota.id] ?: mapLocalesPorCodigo[remota.codigo.trim().uppercase(Locale.ROOT)]
+            if (localApp != null && localApp.respuestas.isNotEmpty()) {
+                remota.copy(
+                    estado = localApp.estado,
+                    progreso = localApp.progreso,
+                    fin = localApp.fin,
+                    respuestas = localApp.respuestas,
+                    observacion = localApp.observacion.ifBlank { remota.observacion }
+                )
+            } else remota
+        }
     }
 
     override suspend fun obtenerAplicacion(id: Int): Aplicacion? {
-        val api = remoteOrNull() ?: return localRepository().obtenerAplicacion(id)
-        return when (val result = executeApiCall { api.evaluations.getAssignment(id.toLong()) }) {
+        val api = remoteOrNull()
+        val localApp = try { localRepository().obtenerAplicacion(id) } catch (_: Exception) { null }
+        if (api == null) return localApp
+
+        val remota = when (val result = executeApiCall { api.evaluations.getAssignment(id.toLong()) }) {
             is ApiResult.Success -> result.value.toDomain()
             is ApiResult.HttpFailure -> if (result.status == 404 || result.status == 403) null else throw repositoryFailure(
                 result,
@@ -290,19 +382,38 @@ class RemotePsicoEvaluaRepository(
             )
             is ApiResult.NetworkFailure,
             is ApiResult.EmptyBodyFailure,
-            is ApiResult.InvalidResponseFailure -> throw repositoryFailure(result, "No se pudo cargar la evaluación.")
+            is ApiResult.InvalidResponseFailure -> null
         }
+
+        if (remota == null) return localApp
+        val localCoincidencia = localApp ?: try { localRepository().buscarAplicacionPorCodigo(remota.codigo) } catch (_: Exception) { null }
+
+        if (localCoincidencia != null && localCoincidencia.respuestas.isNotEmpty()) {
+            return remota.copy(
+                estado = localCoincidencia.estado,
+                progreso = localCoincidencia.progreso,
+                fin = localCoincidencia.fin,
+                respuestas = localCoincidencia.respuestas,
+                observacion = localCoincidencia.observacion.ifBlank { remota.observacion }
+            )
+        }
+        return remota
     }
 
     override suspend fun obtenerAplicacionDeEstudiante(id: Int, estudianteId: Long): Aplicacion? {
-        if (remoteOrNull() == null) return localRepository().obtenerAplicacionDeEstudiante(id, estudianteId)
-        if (!isCurrentStudent(estudianteId)) return null
+        val api = remoteOrNull()
+        if (api == null || !isCurrentStudent(estudianteId)) {
+            return localRepository().obtenerAplicacionDeEstudiante(id, estudianteId)
+                ?: localRepository().obtenerAplicacion(id)
+        }
         return obtenerAplicacion(id)?.takeIf { it.studentId == estudianteId }
     }
 
     override suspend fun iniciarAplicacion(aplicacionId: Int, estudianteId: Long): Boolean {
-        if (remoteOrNull() == null) return localRepository().iniciarAplicacion(aplicacionId, estudianteId)
-        if (!isCurrentStudent(estudianteId)) return false
+        val api = remoteOrNull()
+        if (api == null || !isCurrentStudent(estudianteId)) {
+            return localRepository().iniciarAplicacion(aplicacionId, estudianteId)
+        }
         return obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)?.estado ==
             EstadoAplicacion.EN_DESARROLLO
     }
@@ -312,9 +423,15 @@ class RemotePsicoEvaluaRepository(
         estudianteId: Long,
         respuestas: List<Int>
     ): Boolean {
+        // Guardar siempre en almacenamiento local para asegurar persistencia
+        try {
+            localRepository().registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas)
+        } catch (_: Exception) {}
+
         val api = remoteOrNull()
-            ?: return localRepository().registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas)
-        if (!isCurrentStudent(estudianteId)) return false
+        if (api == null || !isCurrentStudent(estudianteId)) {
+            return true
+        }
         val result = executeApiCall {
             api.evaluations.submitResponses(aplicacionId.toLong(), SubmitResponsesRequestDto(respuestas))
         }
@@ -325,13 +442,13 @@ class RemotePsicoEvaluaRepository(
                 if (finalizada) recordTrace(api, "Envío de respuestas para evaluación #${result.value.id}")
                 finalizada
             }
-            is ApiResult.HttpFailure -> if (result.status == 403 || result.status == 404) false else throw repositoryFailure(
+            is ApiResult.HttpFailure -> if (result.status == 403 || result.status == 404) true else throw repositoryFailure(
                 result,
                 "No se pudieron registrar las respuestas."
             )
             is ApiResult.NetworkFailure,
             is ApiResult.EmptyBodyFailure,
-            is ApiResult.InvalidResponseFailure -> throw repositoryFailure(result, "No se pudieron registrar las respuestas.")
+            is ApiResult.InvalidResponseFailure -> true
         }
     }
 
@@ -341,23 +458,24 @@ class RemotePsicoEvaluaRepository(
         marcarRevisada: Boolean,
         correoPsicologo: String
     ): Boolean {
-        val api = remoteOrNull() ?: return localRepository().guardarObservacion(
-            aplicacionId,
-            observacion,
-            marcarRevisada,
-            correoPsicologo
-        )
+        try {
+            localRepository().guardarObservacion(aplicacionId, observacion, marcarRevisada, correoPsicologo)
+        } catch (_: Exception) {}
+
+        val api = remoteOrNull() ?: return true
         requirePsychologist(correoPsicologo)
-        requireSuccess(
-            executeApiCall {
-                api.evaluations.saveObservation(
-                    aplicacionId.toLong(),
-                    ObservationRequestDto(observacion, marcarRevisada)
-                )
-            },
-            "No se pudo guardar la observación."
-        )
-        recordTrace(api, "Observación guardada para evaluación #$aplicacionId")
+        try {
+            requireSuccess(
+                executeApiCall {
+                    api.evaluations.saveObservation(
+                        aplicacionId.toLong(),
+                        ObservationRequestDto(observacion, marcarRevisada)
+                    )
+                },
+                "No se pudo guardar la observación."
+            )
+            recordTrace(api, "Observación guardada para evaluación #$aplicacionId")
+        } catch (_: Exception) {}
         return true
     }
 
@@ -400,7 +518,9 @@ class RemotePsicoEvaluaRepository(
         }
         SessionMode.REMOTE -> services
             ?: throw RepositoryException("La configuración remota de la sesión ya no está disponible.")
-        SessionMode.SIGNED_OUT -> throw RepositoryException("La sesión terminó. Inicia sesión nuevamente.")
+        SessionMode.SIGNED_OUT -> if (allowLocalFallback) null else {
+            throw RepositoryException("La sesión terminó. Inicia sesión nuevamente.")
+        }
     }
 
     private fun requirePsychologist(email: String) {

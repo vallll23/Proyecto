@@ -612,7 +612,7 @@ fun CrearAplicacionScreen(
     var cursoExpandido by remember { mutableStateOf(false) }
     var selectorEstudianteExpandido by remember { mutableStateOf(false) }
     var intento by remember { mutableStateOf(false) }
-    val cursos = remember { (1..8).map { "$it° Básico" } }
+    val cursos = LISTA_CURSOS
 
     val studentsLoad = rememberRepositoryLoad(Unit, emptyList<Usuario>()) {
         authRepository.obtenerEstudiantes()
@@ -627,8 +627,10 @@ fun CrearAplicacionScreen(
     var errorCreacion by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    val errEst = if (intento && estudianteSeleccionado == null) "Selecciona una cuenta de estudiante." else null
-    val errCurso = if (intento && curso.isBlank()) "Selecciona un curso." else null
+    val errCurso = if (intento && curso.isBlank()) "Selecciona un curso primero." else null
+    val errEst = if (intento && estudianteSeleccionado == null) {
+        if (curso.isBlank()) "Selecciona primero un curso." else "Selecciona un alumno del curso."
+    } else null
     val errInst = if (intento && instrumentoSel == null) "Selecciona un instrumento." else null
 
     PantallaBase(titulo = "Nueva aplicación", onVolver = onVolver) { pad ->
@@ -641,51 +643,12 @@ fun CrearAplicacionScreen(
         ) {
             Aparecer(0) {
                 Text(
-                    "Usa solo identificadores y cursos. No ingreses tu RUT.",
+                    "Selecciona el curso, el alumno correspondiente y el instrumento para generar el código.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
             }
             Aparecer(1) {
-                studentsLoad.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                ExposedDropdownMenuBox(
-                    expanded = selectorEstudianteExpandido,
-                    onExpandedChange = { selectorEstudianteExpandido = it }
-                ) {
-                    OutlinedTextField(
-                        value = estudianteSeleccionado?.let { "${it.nombre} · ${it.correo}" } ?: "",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Cuenta del estudiante") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = selectorEstudianteExpandido)
-                        },
-                        isError = errEst != null,
-                        supportingText = {
-                            Text(errEst ?: if (estudiantes.isEmpty()) "No hay cuentas de estudiante registradas." else "")
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .menuAnchor()
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = selectorEstudianteExpandido,
-                        onDismissRequest = { selectorEstudianteExpandido = false }
-                    ) {
-                        estudiantes.forEach { estudiante ->
-                            DropdownMenuItem(
-                                text = { Text("${estudiante.nombre} · ${estudiante.correo}") },
-                                onClick = {
-                                    estudianteSeleccionado = estudiante
-                                    selectorEstudianteExpandido = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            Aparecer(2) {
                 ExposedDropdownMenuBox(
                     expanded = cursoExpandido,
                     onExpandedChange = { cursoExpandido = it }
@@ -694,7 +657,7 @@ fun CrearAplicacionScreen(
                         value = curso,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Curso") },
+                        label = { Text("1. Seleccionar curso del alumno") },
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = cursoExpandido)
                         },
@@ -713,10 +676,66 @@ fun CrearAplicacionScreen(
                             DropdownMenuItem(
                                 text = { Text(opcion) },
                                 onClick = {
-                                    curso = opcion
+                                    if (curso != opcion) {
+                                        curso = opcion
+                                        estudianteSeleccionado = null
+                                    }
                                     cursoExpandido = false
                                 }
                             )
+                        }
+                    }
+                }
+            }
+            Aparecer(2) {
+                studentsLoad.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val habilitadoEstudiante = curso.isNotBlank()
+                val estudiantesFiltrados = if (habilitadoEstudiante) {
+                    estudiantes.filter { estudiantePerteneceAlCurso(it, curso) }
+                } else emptyList()
+
+                ExposedDropdownMenuBox(
+                    expanded = selectorEstudianteExpandido && habilitadoEstudiante,
+                    onExpandedChange = {
+                        if (habilitadoEstudiante) selectorEstudianteExpandido = it
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = estudianteSeleccionado?.let { "${it.nombre} (${it.correo})" } ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = habilitadoEstudiante,
+                        label = { Text("2. Seleccionar alumno") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = selectorEstudianteExpandido && habilitadoEstudiante)
+                        },
+                        isError = errEst != null,
+                        supportingText = {
+                            Text(
+                                errEst ?: if (!habilitadoEstudiante) "Primero selecciona un curso arriba."
+                                else if (estudiantesFiltrados.isEmpty()) "No hay alumnos registrados en $curso."
+                                else "Alumnos registrados en $curso"
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    if (habilitadoEstudiante) {
+                        ExposedDropdownMenu(
+                            expanded = selectorEstudianteExpandido,
+                            onDismissRequest = { selectorEstudianteExpandido = false }
+                        ) {
+                            estudiantesFiltrados.forEach { estudiante ->
+                                DropdownMenuItem(
+                                    text = { Text("${estudiante.nombre} (${estudiante.correo})") },
+                                    onClick = {
+                                        estudianteSeleccionado = estudiante
+                                        selectorEstudianteExpandido = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -728,7 +747,7 @@ fun CrearAplicacionScreen(
                         value = instrumentoSel?.nombre ?: "",
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Instrumento") },
+                        label = { Text("3. Seleccionar instrumento") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandido) },
                         isError = errInst != null,
                         supportingText = if (errInst != null) {
@@ -872,4 +891,21 @@ fun CodigoTemporalScreen(
             }
         }
     }
+}
+
+private fun estudiantePerteneceAlCurso(estudiante: Usuario, cursoSeleccionado: String): Boolean {
+    if (cursoSeleccionado.isBlank()) return false
+    val nombreLower = estudiante.nombre.lowercase(java.util.Locale.ROOT)
+    val cursoLower = cursoSeleccionado.lowercase(java.util.Locale.ROOT)
+
+    if (nombreLower.contains(cursoLower)) return true
+
+    val digitoSeleccionado = cursoSeleccionado.firstOrNull { it.isDigit() }
+    val digitoEstudiante = estudiante.nombre.firstOrNull { it.isDigit() }
+
+    if (digitoSeleccionado != null && digitoEstudiante != null) {
+        return digitoSeleccionado == digitoEstudiante
+    }
+
+    return false
 }

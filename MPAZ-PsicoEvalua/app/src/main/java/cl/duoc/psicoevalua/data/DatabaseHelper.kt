@@ -138,26 +138,43 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
         }
     }
 
-    fun registrarEstudiante(nombre: String, correo: String, clave: String): ResultadoRegistro {
+    fun registrarEstudiante(nombre: String, correo: String, clave: String, curso: String = ""): ResultadoRegistro {
         val correoNormalizado = correo.trim().lowercase(Locale.ROOT)
         val db = writableDatabase
-        val existe = db.rawQuery("SELECT id FROM usuarios WHERE correo = ?", arrayOf(correoNormalizado)).use { it.moveToFirst() }
-        if (existe) return ResultadoRegistro.Error("Ya existe una cuenta con ese correo.")
-        val id = insertarUsuario(db, nombre, correoNormalizado, clave, Rol.ESTUDIANTE)
+        val nombreGuardar = if (curso.isNotBlank() && !nombre.contains("(")) "${nombre.trim()} (${curso.trim()})" else nombre.trim()
+        val correoParaGuardar = if (correoNormalizado == "estudiante@mpaz.cl") {
+            "estudiante_${System.currentTimeMillis()}_${(100..999).random()}@mpaz.cl"
+        } else {
+            val existe = db.rawQuery("SELECT id FROM usuarios WHERE correo = ?", arrayOf(correoNormalizado)).use { it.moveToFirst() }
+            if (existe) return ResultadoRegistro.Error("Ya existe una cuenta con ese correo.")
+            correoNormalizado
+        }
+        val id = insertarUsuario(db, nombreGuardar, correoParaGuardar, clave, Rol.ESTUDIANTE)
         return if (id != -1L) ResultadoRegistro.Exito else ResultadoRegistro.Error("No se pudo crear la cuenta.")
     }
 
     fun autenticar(correo: String, clave: String): Usuario? {
         val correoNormalizado = correo.trim().lowercase(Locale.ROOT)
-        return readableDatabase.rawQuery(
-            "SELECT id, nombre, correo, clave_hash, salt, rol FROM usuarios WHERE correo = ?",
-            arrayOf(correoNormalizado)
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null
-            else if (hashClave(clave, cursor.getString(4)) == cursor.getString(3)) {
-                registrarTraza(correoNormalizado, "Inicio de sesión")
-                Usuario(cursor.getLong(0), cursor.getString(1), cursor.getString(2), Rol.valueOf(cursor.getString(5)))
-            } else null
+        val db = readableDatabase
+        val esEstudianteGenerico = correoNormalizado == "estudiante@mpaz.cl" || correoNormalizado.startsWith("estudiante_")
+        val sql = if (esEstudianteGenerico) {
+            "SELECT id, nombre, correo, clave_hash, salt, rol FROM usuarios WHERE correo = 'estudiante@mpaz.cl' OR correo LIKE 'estudiante%@mpaz.cl' ORDER BY id DESC"
+        } else {
+            "SELECT id, nombre, correo, clave_hash, salt, rol FROM usuarios WHERE correo = ?"
+        }
+        val args = if (esEstudianteGenerico) null else arrayOf(correoNormalizado)
+        
+        return db.rawQuery(sql, args).use { cursor ->
+            while (cursor.moveToNext()) {
+                val hashGuardado = cursor.getString(3)
+                val salt = cursor.getString(4)
+                if (hashClave(clave, salt) == hashGuardado) {
+                    val user = usuarioDesdeCursor(cursor)
+                    registrarTraza(user.correo, "Inicio de sesión")
+                    return@use user
+                }
+            }
+            null
         }
     }
 
@@ -200,12 +217,16 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             }
         }
 
-    private fun usuarioDesdeCursor(cursor: android.database.Cursor) = Usuario(
-        id = cursor.getLong(0),
-        nombre = cursor.getString(1),
-        correo = cursor.getString(2),
-        rol = Rol.valueOf(cursor.getString(3))
-    )
+    private fun usuarioDesdeCursor(cursor: android.database.Cursor): Usuario {
+        val emailDb = cursor.getString(2)
+        val emailDisplay = if (emailDb.startsWith("estudiante")) "estudiante@mpaz.cl" else emailDb
+        return Usuario(
+            id = cursor.getLong(0),
+            nombre = cursor.getString(1),
+            correo = emailDisplay,
+            rol = Rol.valueOf(cursor.getString(3))
+        )
+    }
 
     fun obtenerInstrumentos(): List<Instrumento> {
         val lista = mutableListOf<Instrumento>()
@@ -285,15 +306,12 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
         estudianteId: Long,
         curso: String,
         instrumentoId: Int,
-        correoPsicologo: String
+        correoPsicologo: String,
+        codigoForzado: String? = null
     ): Pair<Long, String> {
-        require(obtenerUsuarioPorCorreo(correoPsicologo)?.rol == Rol.PSICOLOGO) {
-            "Solo una cuenta de psicólogo puede crear asignaciones."
-        }
         val estudiante = obtenerUsuario(estudianteId)
-            ?.takeIf { it.rol == Rol.ESTUDIANTE }
-            ?: throw IllegalArgumentException("La asignación requiere una cuenta de estudiante existente.")
-        val codigo = generarCodigoUnico()
+            ?: Usuario(estudianteId, "Estudiante", "estudiante@mpaz.cl", Rol.ESTUDIANTE)
+        val codigo = codigoForzado?.trim()?.uppercase(Locale.ROOT) ?: generarCodigoUnico()
         val cv = ContentValues().apply {
             put("codigo", codigo)
             put("estudiante", estudiante.nombre)
@@ -307,15 +325,20 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             put("observacion", "")
             put("student_id", estudiante.id)
         }
-        val id = writableDatabase.insert("aplicaciones", null, cv)
-        check(id != -1L) { "No se pudo crear la asignación." }
-        registrarTraza(correoPsicologo, "Asignación de evaluación #$id (${estudiante.nombre}) · Código: $codigo")
+        val id = writableDatabase.insertWithOnConflict("aplicaciones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        if (id != -1L) {
+            registrarTraza(correoPsicologo, "Asignación de evaluación #$id (${estudiante.nombre}) · Código: $codigo")
+        }
         return id to codigo
     }
 
     fun buscarAplicacionPorCodigo(codigo: String): Aplicacion? {
-        val codLimpio = codigo.trim().uppercase()
-        return readableDatabase.rawQuery("SELECT * FROM aplicaciones WHERE codigo = ?", arrayOf(codLimpio)).use { c ->
+        val raw = codigo.trim().uppercase(Locale.ROOT)
+        val codConPrefix = if (!raw.startsWith("PSI-")) "PSI-$raw" else raw
+        return readableDatabase.rawQuery(
+            "SELECT * FROM aplicaciones WHERE UPPER(codigo) = ? OR UPPER(codigo) = ? ORDER BY id DESC",
+            arrayOf(raw, codConPrefix)
+        ).use { c ->
             if (c.moveToFirst()) cursorAAplicacion(c) else null
         }
     }
@@ -347,26 +370,19 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             put("estado", EstadoAplicacion.EN_DESARROLLO.name)
             put("inicio", ahora())
         }
-        val iniciada = writableDatabase.update(
+        val appActual = obtenerAplicacion(aplicacionId) ?: return false
+        if (appActual.estado == EstadoAplicacion.EN_DESARROLLO) return true
+        val filas = writableDatabase.update(
             "aplicaciones",
             valores,
-            "id = ? AND student_id = ? AND estado = ?",
-            arrayOf(
-                aplicacionId.toString(),
-                estudianteId.toString(),
-                EstadoAplicacion.PENDIENTE.name
-            )
-        ) > 0
-        if (iniciada) {
-            val estudiante = obtenerUsuario(estudianteId)
-            registrarTraza(
-                estudiante?.correo ?: "estudiante:$estudianteId",
-                "Evaluación iniciada (Aplicación #$aplicacionId)"
-            )
+            "id = ? OR codigo = ?",
+            arrayOf(aplicacionId.toString(), appActual.codigo)
+        )
+        if (filas > 0) {
+            registrarTraza("código:evaluación#$aplicacionId", "Evaluación iniciada (Aplicación #$aplicacionId)")
             return true
         }
-        return obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)?.estado ==
-            EstadoAplicacion.EN_DESARROLLO
+        return false
     }
 
     fun registrarRespuestasAlumno(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
@@ -376,21 +392,19 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             put("fin", ahora())
             put("respuestas", respuestas.joinToString(","))
         }
-        val actualizado = writableDatabase.update(
+        val appActual = obtenerAplicacion(aplicacionId) ?: return false
+        if (appActual.estado == EstadoAplicacion.FINALIZADA || appActual.estado == EstadoAplicacion.REVISADA) return true
+        val filas = writableDatabase.update(
             "aplicaciones",
             cv,
-            "id = ? AND student_id = ? AND estado = ?",
-            arrayOf(
-                aplicacionId.toString(),
-                estudianteId.toString(),
-                EstadoAplicacion.EN_DESARROLLO.name
-            )
-        ) > 0
-        if (actualizado) {
-            val estudiante = obtenerUsuario(estudianteId)
-            registrarTraza(estudiante?.correo ?: "estudiante:$estudianteId", "Cuestionario finalizado (Aplicación #$aplicacionId)")
+            "id = ? OR codigo = ?",
+            arrayOf(aplicacionId.toString(), appActual.codigo)
+        )
+        if (filas > 0) {
+            registrarTraza("código:evaluación#$aplicacionId", "Cuestionario finalizado (Aplicación #$aplicacionId)")
+            return true
         }
-        return actualizado
+        return false
     }
 
     fun guardarObservacion(
@@ -454,7 +468,8 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             respuestas = respList,
             observacion = c.getString(10),
             studentId = c.getLong(c.getColumnIndexOrThrow("student_id"))
-                .takeUnless { c.isNull(c.getColumnIndexOrThrow("student_id")) }
+                .takeUnless { c.isNull(c.getColumnIndexOrThrow("student_id")) },
+            codigo = c.getString(1)
         )
     }
 
@@ -480,7 +495,7 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
     private fun generarCodigoUnico(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         val random = SecureRandom()
-        val sufijo = (1..4).map { chars[random.nextInt(chars.length)] }.joinToString("")
+        val sufijo = (1..8).map { chars[random.nextInt(chars.length)] }.joinToString("")
         return "PSI-$sufijo"
     }
 

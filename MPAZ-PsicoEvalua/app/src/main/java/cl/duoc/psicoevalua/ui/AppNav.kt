@@ -90,15 +90,16 @@ fun AppNav(repositoryOverride: PsicoEvaluaRepository? = null) {
     val contexto = LocalContext.current
     val repository = remember(repositoryOverride, contexto.applicationContext) {
         repositoryOverride ?: run {
+            val localRepo = cl.duoc.psicoevalua.data.LocalPsicoEvaluaRepository(contexto.applicationContext)
             val tokenStore = EncryptedSessionTokenStore(contexto.applicationContext)
             val apiServices = BuildConfig.API_BASE_URL.takeIf { it.isNotBlank() }?.let {
                 ApiClient.create(it, tokenStore)
             }
             RemotePsicoEvaluaRepository(
-                local = null,
+                local = localRepo,
                 services = apiServices,
                 tokenStore = tokenStore,
-                allowLocalFallback = false
+                allowLocalFallback = true
             )
         }
     }
@@ -180,12 +181,16 @@ fun AppNav(repositoryOverride: PsicoEvaluaRepository? = null) {
             composable(Rutas.LOGIN) {
                 LoginScreen(
                     authRepository = repository,
+                    evaluationRepository = repository,
                     onExito = { u ->
                         usuario = u
                         val destino = if (u.rol == Rol.PSICOLOGO) Rutas.PSI_HOME else Rutas.EST_CODIGO
                         nav.navigate(destino) { popUpTo(Rutas.LOGIN) { inclusive = true } }
                     },
                     onIrRegistro = { nav.navigate(Rutas.REGISTRO) },
+                    onIniciarCuestionarioCodigo = { appId ->
+                        nav.navigate(Rutas.estInstrucciones(appId))
+                    },
                     errorInicial = errorInicioSesion
                 )
             }
@@ -342,57 +347,49 @@ fun AppNav(repositoryOverride: PsicoEvaluaRepository? = null) {
             }
 
             composable(Rutas.EST_CODIGO) {
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
-                    EstCodigoScreen(
-                        nombre = u.nombre,
-                        estudianteId = u.id,
-                        evaluationRepository = repository,
-                        onContinuar = { appId -> nav.navigate(Rutas.estInstrucciones(appId)) },
-                        onPrivacidad = { nav.navigate(Rutas.PRIVACIDAD) },
-                        onSalir = { irALogin() }
-                    )
-                }
+                EstCodigoScreen(
+                    nombre = usuario?.nombre ?: "Estudiante",
+                    estudianteId = usuario?.id ?: 0L,
+                    evaluationRepository = repository,
+                    onContinuar = { appId -> nav.navigate(Rutas.estInstrucciones(appId)) },
+                    onPrivacidad = { nav.navigate(Rutas.PRIVACIDAD) },
+                    onSalir = { irALogin() }
+                )
             }
             composable(
                 Rutas.EST_INSTRUCCIONES,
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { entrada ->
                 val id = entrada.arguments?.getInt("id") ?: 1
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
-                    EstInstruccionesScreen(
-                        id = id,
-                        estudianteId = u.id,
-                        evaluationRepository = repository,
-                        instrumentRepository = repository,
-                        onVolver = { nav.popBackStack() },
-                        onComenzar = { nav.navigate(Rutas.estCuestionario(id)) }
-                    )
-                }
+                EstInstruccionesScreen(
+                    id = id,
+                    estudianteId = usuario?.id ?: 0L,
+                    evaluationRepository = repository,
+                    instrumentRepository = repository,
+                    onVolver = { nav.popBackStack() },
+                    onComenzar = { nav.navigate(Rutas.estCuestionario(id)) }
+                )
             }
             composable(
                 Rutas.EST_CUESTIONARIO,
                 arguments = listOf(navArgument("id") { type = NavType.IntType })
             ) { entrada ->
                 val id = entrada.arguments?.getInt("id") ?: 1
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) { u ->
-                    EstCuestionarioScreen(
-                        id = id,
-                        estudianteId = u.id,
-                        evaluationRepository = repository,
-                        instrumentRepository = repository,
-                        onFinalizar = {
-                            nav.navigate(Rutas.EST_CONFIRMACION) {
-                                popUpTo(Rutas.EST_CODIGO) { inclusive = false }
-                            }
-                        },
-                        onSalir = { nav.popBackStack(Rutas.EST_CODIGO, inclusive = false) }
-                    )
-                }
+                EstCuestionarioScreen(
+                    id = id,
+                    estudianteId = usuario?.id ?: 0L,
+                    evaluationRepository = repository,
+                    instrumentRepository = repository,
+                    onFinalizar = {
+                        nav.navigate(Rutas.EST_CONFIRMACION) {
+                            popUpTo(Rutas.LOGIN) { inclusive = false }
+                        }
+                    },
+                    onSalir = { nav.popBackStack(Rutas.LOGIN, inclusive = false) }
+                )
             }
             composable(Rutas.EST_CONFIRMACION) {
-                RutaProtegida(usuario, Rol.ESTUDIANTE, { irALogin() }) {
-                    EstConfirmacionScreen(onSalir = { irALogin() })
-                }
+                EstConfirmacionScreen(onSalir = { irALogin() })
             }
         }
     }

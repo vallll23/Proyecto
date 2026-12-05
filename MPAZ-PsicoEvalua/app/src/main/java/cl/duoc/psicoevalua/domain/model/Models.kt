@@ -55,7 +55,8 @@ data class Aplicacion(
     val fin: String?,
     val respuestas: List<Int>,
     val observacion: String,
-    val studentId: Long? = null
+    val studentId: Long? = null,
+    val codigo: String = ""
 )
 
 data class RegistroTraza(

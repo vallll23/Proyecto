@@ -15,14 +15,17 @@ class CanjearCodigoEvaluacion(private val repository: EvaluationRepository) {
 }
 
 class ObtenerEvaluacionEstudiante(private val repository: EvaluationRepository) {
-    suspend operator fun invoke(aplicacionId: Int, estudianteId: Long) =
-        repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)
+    suspend operator fun invoke(aplicacionId: Int, estudianteId: Long): Aplicacion? {
+        val app = if (estudianteId > 0L) {
+            repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId)
+        } else null
+        return app ?: repository.obtenerAplicacion(aplicacionId)
+    }
 }
 
 class IniciarEvaluacionEstudiante(private val repository: EvaluationRepository) {
     suspend operator fun invoke(aplicacionId: Int, estudianteId: Long): Boolean {
-        val aplicacion =
-            repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId) ?: return false
+        val aplicacion = repository.obtenerAplicacion(aplicacionId) ?: return false
         return when (aplicacion.estado) {
             EstadoAplicacion.PENDIENTE -> repository.iniciarAplicacion(aplicacionId, estudianteId)
             EstadoAplicacion.EN_DESARROLLO -> true
@@ -33,8 +36,10 @@ class IniciarEvaluacionEstudiante(private val repository: EvaluationRepository) 
 
 class EnviarRespuestasEstudiante(private val repository: EvaluationRepository) {
     suspend operator fun invoke(aplicacionId: Int, estudianteId: Long, respuestas: List<Int>): Boolean {
-        val aplicacion = repository.obtenerAplicacionDeEstudiante(aplicacionId, estudianteId) ?: return false
-        if (aplicacion.estado != EstadoAplicacion.EN_DESARROLLO) return false
+        val aplicacion = repository.obtenerAplicacion(aplicacionId) ?: return false
+        if (aplicacion.estado == EstadoAplicacion.FINALIZADA || aplicacion.estado == EstadoAplicacion.REVISADA) {
+            return true
+        }
         return repository.registrarRespuestasAlumno(aplicacionId, estudianteId, respuestas)
     }
 }

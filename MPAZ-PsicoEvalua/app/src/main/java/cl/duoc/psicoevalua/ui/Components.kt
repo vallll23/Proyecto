@@ -88,6 +88,17 @@ import cl.duoc.psicoevalua.ui.theme.LocalAlternarTema
 import cl.duoc.psicoevalua.ui.theme.LocalModoOscuro
 import kotlinx.coroutines.delay
 
+val LISTA_CURSOS = listOf(
+    "1° Básico",
+    "2° Básico",
+    "3° Básico",
+    "4° Básico",
+    "5° Básico",
+    "6° Básico",
+    "7° Básico",
+    "8° Básico"
+)
+
 data class ItemNav(val ruta:String, val icono: ImageVector, val titulo: String)
 
 @Composable

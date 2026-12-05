@@ -68,7 +68,8 @@ internal fun AssignmentResponseDto.toDomain(): Aplicacion = Aplicacion(
     fin = finishedAt,
     respuestas = responses,
     observacion = observation,
-    studentId = studentId
+    studentId = studentId,
+    codigo = code
 )
 
 internal fun Long.toLocalId(kind: String): Int {

@@ -91,7 +91,8 @@ fun TarjetaAplicacion(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("${app.estudiante} · ${app.curso}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                val nombreMostrar = if (app.estudiante.isBlank()) "Estudiante" else app.estudiante
+                Text("$nombreMostrar · ${app.curso}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Spacer(Modifier.size(8.dp))
                 ChipEstado(app.estado.etiqueta, colorEstado(app.estado))
             }
@@ -100,13 +101,6 @@ fun TarjetaAplicacion(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (app.studentId == null) {
-                Text(
-                    "Sin cuenta de estudiante vinculada",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
             if (mostrarProgreso) {
                 ProgresoAnimado(app.progreso)
                 Text(
@@ -282,27 +276,11 @@ fun DetalleAplicacionScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         InfoFila("Estudiante", actual.estudiante)
-                        val cuentaVinculada = estudiantes.firstOrNull { it.id == actual.studentId }
-                        InfoFila("Cuenta vinculada", cuentaVinculada?.correo ?: "Sin asignar")
-                        studentsLoad.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         InfoFila("Curso", actual.curso)
                         InfoFila("Instrumento", inst?.nombre ?: "—")
                         InfoFila("Inicio", actual.inicio)
                         InfoFila("Finalización", actual.fin ?: "—")
                         InfoFila("Responsable", usuario.correo)
-                        if (actual.studentId == null) {
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    estudianteSeleccionado = null
-                                    reasignar = true
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Asignar cuenta de estudiante")
-                            }
-                        }
                         mensajeGuardado?.let {
                             Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                         }

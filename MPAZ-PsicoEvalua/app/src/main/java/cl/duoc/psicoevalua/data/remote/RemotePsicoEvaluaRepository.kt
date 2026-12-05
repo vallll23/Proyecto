@@ -175,40 +175,30 @@ class RemotePsicoEvaluaRepository(
 
     override suspend fun obtenerInstrumentos(): List<Instrumento> {
         val locales = try { localRepository().obtenerInstrumentos() } catch (_: Exception) { emptyList() }
-        val api = remoteOrNull() ?: return locales
+        if (locales.isNotEmpty()) return locales
 
-        val remotas = try {
+        val api = remoteOrNull() ?: return emptyList()
+        return try {
             val result = executeApiCall { api.materials.listMaterials() }
             if (result is ApiResult.Success) result.value.map(InstrumentResponseDto::toDomain) else emptyList()
         } catch (_: Exception) {
             emptyList()
         }
-
-        if (remotas.isEmpty()) return locales
-        if (locales.isEmpty()) return remotas
-
-        val mapLocales = locales.associateBy { it.id }
-        val mapRemotas = remotas.associateBy { it.id }
-        val idsUnicos = (mapLocales.keys + mapRemotas.keys).sorted()
-
-        return idsUnicos.mapNotNull { id ->
-            mapLocales[id] ?: mapRemotas[id]
-        }
     }
 
     override suspend fun obtenerInstrumento(id: Int): Instrumento? {
         val localInst = try { localRepository().obtenerInstrumento(id) } catch (_: Exception) { null }
-        val api = remoteOrNull()
-        if (api == null) return localInst
+        if (localInst != null) return localInst
 
+        val api = remoteOrNull() ?: return null
         return try {
             when (val result = executeApiCall { api.materials.getMaterial(id.toLong()) }) {
                 is ApiResult.Success -> result.value.toDomain()
-                else -> localInst
+                else -> null
             }
         } catch (_: Exception) {
-            localInst
-        } ?: localInst
+            null
+        }
     }
 
     override suspend fun crearInstrumento(instrumento: Instrumento, correoPsicologo: String): Long {
@@ -336,64 +326,79 @@ class RemotePsicoEvaluaRepository(
     }
 
     override suspend fun obtenerAplicaciones(): List<Aplicacion> {
+        val locales = try { localRepository().obtenerAplicaciones() } catch (_: Exception) { emptyList() }
         val api = remoteOrNull()
-        if (api == null) return localRepository().obtenerAplicaciones()
+        if (api == null) return locales
 
         val remotas = try {
-            requireSuccess(
-                executeApiCall { api.evaluations.listAssignments() },
-                "No se pudieron cargar las evaluaciones."
-            ).map(AssignmentResponseDto::toDomain)
+            val result = executeApiCall { api.evaluations.listAssignments() }
+            if (result is ApiResult.Success) result.value.map(AssignmentResponseDto::toDomain) else emptyList()
         } catch (_: Exception) {
             emptyList()
         }
-        val locales = try { localRepository().obtenerAplicaciones() } catch (_: Exception) { emptyList() }
 
-        if (locales.isEmpty()) return remotas
         if (remotas.isEmpty()) return locales
+        if (locales.isEmpty()) return remotas
 
-        val mapLocalesPorId = locales.associateBy { it.id }
         val mapLocalesPorCodigo = locales.associateBy { it.codigo.trim().uppercase(Locale.ROOT) }
+        val mapLocalesPorId = locales.associateBy { it.id }
 
-        return remotas.map { remota ->
-            val localApp = mapLocalesPorId[remota.id] ?: mapLocalesPorCodigo[remota.codigo.trim().uppercase(Locale.ROOT)]
-            if (localApp != null && localApp.respuestas.isNotEmpty()) {
+        val resultado = mutableListOf<Aplicacion>()
+        val codigosProcesados = mutableSetOf<String>()
+
+        for (remota in remotas) {
+            val codLimpio = remota.codigo.trim().uppercase(Locale.ROOT)
+            val localApp = mapLocalesPorCodigo[codLimpio] ?: mapLocalesPorId[remota.id]
+            val appFinal = if (localApp != null) {
                 remota.copy(
-                    estado = localApp.estado,
-                    progreso = localApp.progreso,
-                    fin = localApp.fin,
-                    respuestas = localApp.respuestas,
+                    estudiante = localApp.estudiante.ifBlank { remota.estudiante },
+                    curso = localApp.curso.ifBlank { remota.curso },
+                    instrumentoId = if (localApp.instrumentoId > 0) localApp.instrumentoId else remota.instrumentoId,
+                    estado = if (localApp.estado == EstadoAplicacion.FINALIZADA || localApp.estado == EstadoAplicacion.REVISADA) localApp.estado else remota.estado,
+                    progreso = if (localApp.progreso > remota.progreso) localApp.progreso else remota.progreso,
+                    fin = localApp.fin ?: remota.fin,
+                    respuestas = localApp.respuestas.ifEmpty { remota.respuestas },
                     observacion = localApp.observacion.ifBlank { remota.observacion }
                 )
             } else remota
+
+            resultado.add(appFinal)
+            if (codLimpio.isNotBlank()) codigosProcesados.add(codLimpio)
         }
+
+        for (localApp in locales) {
+            val codLimpio = localApp.codigo.trim().uppercase(Locale.ROOT)
+            if (codLimpio.isNotBlank() && !codigosProcesados.contains(codLimpio)) {
+                resultado.add(localApp)
+                codigosProcesados.add(codLimpio)
+            }
+        }
+
+        return resultado.sortedByDescending { it.id }
     }
 
     override suspend fun obtenerAplicacion(id: Int): Aplicacion? {
-        val api = remoteOrNull()
         val localApp = try { localRepository().obtenerAplicacion(id) } catch (_: Exception) { null }
+        val api = remoteOrNull()
         if (api == null) return localApp
 
         val remota = when (val result = executeApiCall { api.evaluations.getAssignment(id.toLong()) }) {
             is ApiResult.Success -> result.value.toDomain()
-            is ApiResult.HttpFailure -> if (result.status == 404 || result.status == 403) null else throw repositoryFailure(
-                result,
-                "No se pudo cargar la evaluación."
-            )
-            is ApiResult.NetworkFailure,
-            is ApiResult.EmptyBodyFailure,
-            is ApiResult.InvalidResponseFailure -> null
+            else -> null
         }
 
         if (remota == null) return localApp
         val localCoincidencia = localApp ?: try { localRepository().buscarAplicacionPorCodigo(remota.codigo) } catch (_: Exception) { null }
 
-        if (localCoincidencia != null && localCoincidencia.respuestas.isNotEmpty()) {
+        if (localCoincidencia != null) {
             return remota.copy(
-                estado = localCoincidencia.estado,
-                progreso = localCoincidencia.progreso,
-                fin = localCoincidencia.fin,
-                respuestas = localCoincidencia.respuestas,
+                estudiante = localCoincidencia.estudiante.ifBlank { remota.estudiante },
+                curso = localCoincidencia.curso.ifBlank { remota.curso },
+                instrumentoId = if (localCoincidencia.instrumentoId > 0) localCoincidencia.instrumentoId else remota.instrumentoId,
+                estado = if (localCoincidencia.estado == EstadoAplicacion.FINALIZADA || localCoincidencia.estado == EstadoAplicacion.REVISADA) localCoincidencia.estado else remota.estado,
+                progreso = if (localCoincidencia.progreso > remota.progreso) localCoincidencia.progreso else remota.progreso,
+                fin = localCoincidencia.fin ?: remota.fin,
+                respuestas = localCoincidencia.respuestas.ifEmpty { remota.respuestas },
                 observacion = localCoincidencia.observacion.ifBlank { remota.observacion }
             )
         }
@@ -493,16 +498,37 @@ class RemotePsicoEvaluaRepository(
     }
 
     override suspend fun registrarTraza(usuario: String, accion: String) {
-        val api = remoteOrNull() ?: return localRepository().registrarTraza(usuario, accion)
-        recordTrace(api, accion)
+        try {
+            localRepository().registrarTraza(usuario, accion)
+        } catch (_: Exception) {}
+
+        val api = remoteOrNull() ?: return
+        try {
+            recordTrace(api, "$usuario: $accion")
+        } catch (_: Exception) {}
     }
 
     override suspend fun obtenerTrazabilidad(): List<RegistroTraza> {
-        val api = remoteOrNull() ?: return localRepository().obtenerTrazabilidad()
-        return requireSuccess(
-            executeApiCall { api.evaluations.listTraceability() },
-            "No se pudo cargar la trazabilidad."
-        ).map { RegistroTraza(it.eventTime, it.username, it.action) }
+        val locales = try { localRepository().obtenerTrazabilidad() } catch (_: Exception) { emptyList() }
+        val api = remoteOrNull()
+        if (api == null) return locales
+
+        val remotas = try {
+            val result = executeApiCall { api.evaluations.listTraceability() }
+            if (result is ApiResult.Success) {
+                result.value.map { RegistroTraza(it.eventTime, it.username, it.action) }
+            } else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        if (remotas.isEmpty()) return locales
+        if (locales.isEmpty()) return remotas
+
+        val setRemotas = remotas.map { "${it.fechaHora}_${it.accion}" }.toSet()
+        val filtradasLocales = locales.filter { "${it.fechaHora}_${it.accion}" !in setRemotas }
+
+        return (remotas + filtradasLocales).sortedByDescending { it.fechaHora }
     }
 
     override fun cerrarSesion() {

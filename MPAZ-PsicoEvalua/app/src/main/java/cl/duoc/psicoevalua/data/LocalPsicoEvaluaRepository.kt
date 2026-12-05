@@ -47,7 +47,16 @@ class LocalPsicoEvaluaRepository(
         instrumentoId: Int,
         correoPsicologo: String,
         codigoForzado: String?
-    ) = io { sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo, codigoForzado) }
+    ) = io { sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo, codigoForzado, null, estudiante.nombre) }
+
+    fun crearAplicacionConCodigo(
+        estudiante: Usuario,
+        curso: String,
+        instrumentoId: Int,
+        correoPsicologo: String,
+        codigo: String? = null,
+        idForzado: Int? = null
+    ) = sqlite.crearAplicacion(estudiante.id, curso, instrumentoId, correoPsicologo, codigo, idForzado, estudiante.nombre)
 
     override suspend fun buscarAplicacionPorCodigo(codigo: String) =
         io { sqlite.buscarAplicacionPorCodigo(codigo) }

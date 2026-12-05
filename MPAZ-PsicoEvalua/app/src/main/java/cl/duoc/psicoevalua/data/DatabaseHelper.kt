@@ -307,14 +307,21 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
         curso: String,
         instrumentoId: Int,
         correoPsicologo: String,
-        codigoForzado: String? = null
+        codigoForzado: String? = null,
+        idForzado: Int? = null,
+        nombreEstudianteForzado: String? = null
     ): Pair<Long, String> {
-        val estudiante = obtenerUsuario(estudianteId)
-            ?: Usuario(estudianteId, "Estudiante", "estudiante@mpaz.cl", Rol.ESTUDIANTE)
+        val estudianteObj = obtenerUsuario(estudianteId)
+        val nombreEstudiante = nombreEstudianteForzado?.takeIf { it.isNotBlank() }
+            ?: estudianteObj?.nombre?.takeIf { it.isNotBlank() }
+            ?: "Estudiante"
         val codigo = codigoForzado?.trim()?.uppercase(Locale.ROOT) ?: generarCodigoUnico()
         val cv = ContentValues().apply {
+            if (idForzado != null && idForzado > 0) {
+                put("id", idForzado)
+            }
             put("codigo", codigo)
-            put("estudiante", estudiante.nombre)
+            put("estudiante", nombreEstudiante)
             put("curso", curso.trim())
             put("instrumento_id", instrumentoId)
             put("estado", EstadoAplicacion.PENDIENTE.name)
@@ -323,13 +330,14 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             putNull("fin")
             put("respuestas", "")
             put("observacion", "")
-            put("student_id", estudiante.id)
+            put("student_id", estudianteId)
         }
-        val id = writableDatabase.insertWithOnConflict("aplicaciones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        if (id != -1L) {
-            registrarTraza(correoPsicologo, "Asignación de evaluación #$id (${estudiante.nombre}) · Código: $codigo")
+        val idInsertado = writableDatabase.insertWithOnConflict("aplicaciones", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        val finalId = if (idForzado != null && idForzado > 0) idForzado.toLong() else idInsertado
+        if (finalId != -1L) {
+            registrarTraza(correoPsicologo, "Asignación de evaluación #$finalId ($nombreEstudiante) · Código: $codigo")
         }
-        return id to codigo
+        return finalId to codigo
     }
 
     fun buscarAplicacionPorCodigo(codigo: String): Aplicacion? {
@@ -401,7 +409,8 @@ class DatabaseHelper(context: Context, databaseName: String = NOMBRE_DB) :
             arrayOf(aplicacionId.toString(), appActual.codigo)
         )
         if (filas > 0) {
-            registrarTraza("código:evaluación#$aplicacionId", "Cuestionario finalizado (Aplicación #$aplicacionId)")
+            val nombreEst = appActual.estudiante.ifBlank { "Estudiante" }
+            registrarTraza(nombreEst, "Respuestas registradas para la evaluación #${appActual.id} ($nombreEst)")
             return true
         }
         return false
